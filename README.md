@@ -1,6 +1,6 @@
 # pitanetes
 
-A server configuration of msfukui's personal kubernetes cluster by raspberry pi (Ubuntu 20.04 LTS 3, 64bit).
+Itamae recipes for a Raspberry Pi 4 Kubernetes cluster running Ubuntu Server 26.04 LTS (arm64).
 
 ## Setup
 
@@ -13,7 +13,54 @@ Resolving dependencies...
 Bundled gems are installed into `./vendor/bundle`
 ```
 
-## Configuraion
+## Prepare a node (M2)
+
+Start with a fresh Ubuntu image. Verify SSH host keys and public-key login as
+`ubuntu`. The base role preserves the SSH configuration, passwords and existing
+authorized keys. It requires cgroup v2 with the memory controller and swap
+disabled. Keep the DHCP reservations for framy (.191) and painty (.193).
+
+Preview the base role separately on each node. This does not run kubeadm init
+or join, contact spotty, or install monitoring.
+
+```sh
+bundle exec itamae ssh --dry-run --no-sudo -u ubuntu -h 192.168.10.191 -j nodes/framy.json roles/base.rb
+bundle exec itamae ssh --dry-run --no-sudo -u ubuntu -h 192.168.10.193 -j nodes/painty.json roles/base.rb
+```
+
+For a sudo dry-run on Ubuntu 26.04, use the bundled sudo.ws executable
+through the wrapper. Specinfra expects a password prompt without the
+sudo-rs prefix. Enter the remote user's password at the terminal.
+
+```sh
+bundle exec ruby bin/itamae-sudo-ws ssh --dry-run -u ubuntu -h 192.168.10.193 -j nodes/painty.json roles/base.rb
+```
+
+After review, use the wrapper without `--dry-run` for one node at a time.
+Match the IP address and node JSON to the target host. The role manages the containerd
+configuration, enables IPv4 forwarding and uses Ubuntu's containerd 2.x.
+It selects Kubernetes 1.38.0 from the signed v1.38 ARM64 repository and holds
+kubeadm, kubelet, kubectl and cri-tools (crictl). Plan package upgrades separately.
+
+After reboot, reconnect over SSH and verify the node before cluster setup.
+
+```sh
+systemctl is-active chrony containerd
+systemctl is-enabled kubelet
+sysctl net.ipv4.ip_forward net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables
+sudo crictl version
+sudo crictl info
+kubeadm version -o short
+kubelet --version
+kubectl version --client
+apt-mark showhold
+```
+
+On the control plane only, run `sudo kubeadm init phase preflight --dry-run`.
+Kubelet may restart until the node is initialized or joined. Monitoring is
+optional and uses `roles/monitoring.rb` with separate Mackerel credentials.
+
+## Configuration
 
 ### Hosts
 
@@ -94,7 +141,9 @@ $ bundle exec itamae-secrets set --base=./secrets mackerel_apikey ********
 
     Borrow the IP `192.168.10.240` from MetalLB.
 
-## Apply
+## Legacy cluster setup (pending M3)
+
+Do not run these wrappers during M2. They also run the cluster roles.
 
 ### control-plane node
 
