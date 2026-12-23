@@ -110,6 +110,7 @@ example:
     {
       "host": {
         "name": "spotty",
+        "enabled": false,
         "user": "ubuntu",
         "ip": "192.168.10.192",
         "timezone": "Asia/Tokyo",
@@ -141,37 +142,62 @@ $ bundle exec itamae-secrets set --base=./secrets mackerel_apikey ********
 
     Borrow the IP `192.168.10.240` from MetalLB.
 
-## Legacy cluster setup (pending M3)
+## Build the cluster (M3)
 
-Do not run these wrappers during M2. They also run the cluster roles.
+Complete M2 first. Run the wrappers from the project root on the Mac.
+They target enabled nodes by IP and run only the corresponding cluster role.
+Verify the SSH host keys and ensure the agent can authenticate to both IPs.
+The worker setup also runs OpenSSH commands on framy with BatchMode enabled.
 
-### control-plane node
-
-```
-./bin/master_setup
-...
-```
-
-dry-run:
-
-```
+```sh
 ./bin/master_setup --dry-run
-...
-```
-
-### Worker node(s)
-
-```
-./bin/worker_setup
-...
-```
-
-dry-run:
-
-```
 ./bin/worker_setup --dry-run
-...
 ```
+
+Dry-run skips token creation and the worker join block. To apply, start the
+control plane first. Wait for Flannel and CoreDNS to finish rolling out.
+
+```sh
+./bin/master_setup
+ssh ubuntu@192.168.10.191 kubectl get nodes -o wide
+./bin/worker_setup
+```
+
+The control plane uses kubeadm v1beta4, the Pod network in `lib/cluster.rb`
+and the checksum-pinned Flannel v0.29.0 manifest. The admin kubeconfig stays
+on framy in `/etc/kubernetes/admin.conf` and the ubuntu user's `~/.kube/config`.
+Treat SSH access to this account as cluster administrator access.
+Each new worker receives a ten-minute bootstrap token and a pinned CA hash
+in a temporary join configuration. Labeling runs on framy after readiness.
+MetalLB, ingress and certificates are separate from M3.
+
+If setup stops, inspect `sudo journalctl -u kubelet` on the affected node
+and `kubectl get nodes -o wide` on framy. The wrappers never reset a node.
+They stop on inconsistent local and API state. Resolve partial initialization
+or joining before retrying. A registered worker skips joining and retries
+readiness and labeling.
+
+### Verify networking and repeatability
+
+From the Mac, run the check on framy. It creates a temporary namespace,
+tests DNS and connects from painty to a test Pod on framy by Pod IP and
+Service name. It requests namespace deletion on exit.
+
+```sh
+ssh ubuntu@192.168.10.191 'sh -s' < bin/check_cluster
+```
+
+Expect only framy and painty to be Ready during M3. Repeat the setup
+commands and the check after reboot to verify recovery without another
+init or join.
+
+### Add spotty later
+
+A missing `host.enabled` defaults to true. Keep spotty disabled until its
+storage is replaced and M2 is complete on 192.168.10.192. Verify its SSH
+host key, set `host.enabled` to true in `nodes/spotty.json`, then repeat
+`./bin/master_setup` to refresh local DNS and `./bin/worker_setup` to join it.
+Disabling a node only skips provisioning. It does not remove a cluster member.
 
 ## Recipe etc
 
@@ -193,20 +219,6 @@ $ bundle exec itamae ssh -l warn -u ubuntu -h framy -j nodes/framy.json recipes/
     "name": "framy",
     "user": "ubuntu"
   }
-}
-```
-
-### Display `kubeadm join` information for worker node(s)
-
-After setting up the master node:
-
-```
-$ bundle exec itamae ssh -l warn -h framy -u ubuntu -j nodes/framy.json recipes/get_kubeadm_join/default.rb 
-{
-  "token": "xxxx.*********",
-  "hash": "********",
-  "ip": "***.***.***.***",
-  "port": "****"
 }
 ```
 

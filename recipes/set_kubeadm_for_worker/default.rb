@@ -1,39 +1,12 @@
 # frozen_string_literal: true
 
-# Only worker node.
+require_relative '../../lib/setup'
+require_relative '../../lib/worker_join'
 
-host = node[:host][:name]
-user = node[:host][:user]
-
-join_file = '.pitanetes_k8s_master_join'
-h = {}
-File.open(join_file) do |j|
-  h = JSON.parse(j.read)
-end
-
-config_file = '.pitanetes_k8s_master_config'
-
-directory "/home/#{user}/.kube" do
-  action :create
-  path "/home/#{user}/.kube"
-  mode '700'
-  owner user
-  group user
-end
-
-remote_file "/home/#{user}/.kube/config" do
-  action :create
-  path "/home/#{user}/.kube/config"
-  source "../../#{config_file}"
-  mode '600'
-  owner user
-  group user
-end
-
-execute "kubeadm join in #{host}" do
-  command "sudo kubeadm join #{h['ip']}:#{h['port']} " \
-    "--token #{h['token']} " \
-    "--discovery-token-ca-cert-hash sha256:#{h['hash']}"
-  not_if "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    "kubectl get nodes | grep '#{host}'"
+worker = node[:host]
+if worker.fetch(:enabled, true)
+  join = WorkerJoin.new(runner.backend, Setup.control_plane, worker, ssh_config: runner.options[:ssh_config])
+  local_ruby_block "join and label #{worker[:name]}" do
+    block { join.run }
+  end
 end

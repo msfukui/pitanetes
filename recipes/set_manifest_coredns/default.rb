@@ -1,34 +1,36 @@
 # frozen_string_literal: true
 
-# c.f. https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
-# https://coredns.io/plugins/hosts/
-# https://coredns.io/2017/05/08/custom-dns-entries-for-kubernetes/
-# https://qiita.com/teruq/items/8f9c608aba385d06f9b9
+require_relative '../../lib/setup'
 
-user = node[:host][:user]
-hosts = node[:etc][:hosts]
+enabled = Setup.hosts.map { |_, host| host.fetch('name') }
+hosts = node[:etc][:hosts].select { |host| enabled.include?(host[:name]) || host[:name].include?('.') }
 
-directory "/home/#{user}/manifests/pitanetes/coredns" do
-  action :create
-  path "/home/#{user}/manifests/pitanetes/coredns"
-  mode '750'
-  owner user
-  group user
-end
+execute 'configure local CoreDNS records' do
+  command <<~SH
+    set -eu
+    export KUBECONFIG=/etc/kubernetes/admin.conf
+    python3 - <<'PY'
+    import json
+    import subprocess
 
-template "/home/#{user}/manifests/pitanetes/coredns/corefile.yml" do
-  action :create
-  path "/home/#{user}/manifests/pitanetes/coredns/corefile.yml"
-  source './templates/manifests/pitanetes/coredns/corefile.yml.erb'
-  mode '640'
-  owner user
-  group user
-  variables(hosts: hosts)
-end
-
-execute 'Installration: kubectl apply -f corefile.yml' do
-  command "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    "kubectl apply -f /home/#{user}/manifests/pitanetes/coredns/corefile.yml"
-  subscribes :run, "template[/home/#{user}/manifests/pitanetes/coredns/corefile.yml]"
-  action :nothing
+    kubectl = ['kubectl', '-n', 'kube-system']
+    config = json.loads(subprocess.check_output(kubectl + ['get', 'configmap', 'coredns', '-o', 'json']))
+    corefile = config['data']['Corefile']
+    start, end = '    # BEGIN pitanetes', '    # END pitanetes'
+    if start in corefile:
+        before, rest = corefile.split(start, 1)
+        _, after = rest.split(end + '\\n', 1)
+        corefile = before + after
+    anchor = '    kubernetes cluster.local'
+    if corefile.count(anchor) != 1 or 'hosts {' in corefile:
+        raise SystemExit('Unexpected Corefile, inspect it before changing local DNS records')
+    records = #{JSON.generate(hosts.map { |h| "#{h[:ip]} #{h[:name]}" })}
+    block = [start, '    hosts {', *['        ' + r for r in records], '        fallthrough', '    }', end, '']
+    updated = corefile.replace(anchor, '\\n'.join(block) + anchor)
+    if updated != config['data']['Corefile']:
+        config['data']['Corefile'] = updated
+        subprocess.run(kubectl + ['replace', '-f', '-'], input=json.dumps(config), text=True, check=True)
+    PY
+    kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+  SH
 end

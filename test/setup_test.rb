@@ -9,8 +9,8 @@ class SetupTest < Test::Unit::TestCase
   def setup
     @dir = Dir.mktmpdir
     Dir.mkdir("#{@dir}/nodes")
-    %w[master worker1 worker2].each do |name|
-      host = { name: name, user: 'ubuntu', master: name == 'master' }
+    %w[master worker1 worker2].each_with_index do |name, i|
+      host = { name: name, ip: "192.0.2.#{i + 1}", user: 'ubuntu', master: name == 'master' }
       File.write("#{@dir}/nodes/#{name}.json", JSON.generate(host: host))
     end
     File.write("#{@dir}/bundle", <<~'SH')
@@ -40,26 +40,22 @@ class SetupTest < Test::Unit::TestCase
     assert_equal(1, @calls.size)
   end
 
-  def test_join_failure_preserves_previous_file_and_skips_config
-    path = "#{@dir}/.pitanetes_k8s_master_join"
-    File.write(path, 'previous')
-    assert_equal(42, invoke('master', fail_at: 2))
-    assert_equal(2, @calls.size)
-    assert_equal('previous', File.read(path))
+  def test_disabled_worker_is_skipped
+    path = "#{@dir}/nodes/worker1.json"
+    node = JSON.parse(File.read(path))
+    node['host']['enabled'] = false
+    File.write(path, JSON.generate(node))
+    assert_equal(0, invoke('worker'))
+    assert_equal(1, @calls.size)
+    assert_include(@calls.first, '-h 192.0.2.3')
+    assert_include(@calls.first, 'roles/worker.rb')
   end
 
-  def test_config_failure_propagates
-    assert_equal(42, invoke('master', fail_at: 3))
-    assert_false(File.exist?("#{@dir}/.pitanetes_k8s_master_config"))
-  end
-
-  def test_master_exports_private_files
+  def test_master_never_exports_credentials
     assert_equal(0, invoke('master'))
-    %w[join config].each do |name|
-      path = "#{@dir}/.pitanetes_k8s_master_#{name}"
-      assert_equal(0o600, File.stat(path).mode & 0o777)
-      assert_equal("output\n", File.read(path))
-    end
+    assert_equal(1, @calls.size)
+    assert_include(@calls.first, 'roles/master.rb')
+    assert_empty(Dir.glob("#{@dir}/.pitanetes*"))
   end
 
   def test_dry_run_skips_exports
@@ -76,6 +72,6 @@ class SetupTest < Test::Unit::TestCase
   def test_worker_failure_skips_next_worker
     assert_equal(42, invoke('worker', fail_at: 1))
     assert_equal(1, @calls.size)
-    assert_include(@calls.first, '-h worker1')
+    assert_include(@calls.first, '-h 192.0.2.2')
   end
 end
