@@ -1,0 +1,11 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: msfukui-<%= stage %>
+  namespace: pitanetes-web
+spec:
+  secretName: <%= secret %>
+  dnsNames: [msfukui.page]
+  issuerRef:
+    kind: Issuer
+    name: msfukui-letsencrypt-<%= stage %>

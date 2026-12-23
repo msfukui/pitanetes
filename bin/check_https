@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+host=msfukui.page
+case "${1:-external}" in
+  lan)
+    ip=$(ruby -rjson -e 'puts JSON.parse(File.read("nodes/framy.json")).fetch("metallb").fetch("ingress_ip")')
+    set -- --noproxy '*' --resolve "$host:443:$ip"
+    ;;
+  external) set -- ;;
+  *) echo 'Usage: bin/check_https [lan|external]' >&2; exit 2 ;;
+esac
+
+result=$(curl --fail --silent --show-error --max-time 15 \
+  --retry 3 --retry-delay 3 --retry-all-errors \
+  --output /dev/null --write-out 'HTTP %{http_code} from %{remote_ip}\n' \
+  "$@" "https://$host/")
+printf '%s\n' "$result"
+case "$result" in
+  'HTTP 200 '*) exit 0 ;;
+  *) exit 1 ;;
+esac

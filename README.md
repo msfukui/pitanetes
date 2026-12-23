@@ -95,6 +95,7 @@ example:
         ]
       },
       "metallb": {
+        "ingress_ip": "192.168.10.240",
         "loadbalancer_ip_range": "192.168.10.240-192.168.10.250"
       },
       "recipes": [
@@ -131,16 +132,6 @@ example:
 ```
 $ bundle exec itamae-secrets set --base=./secrets mackerel_apikey ********
 ```
-
-### Note
-
-* MetalLB's IPs
-
-    Use the IPs from `192.168.10.240` to `192.168.10.250` for the MetalLB Layer 2 configuration.
-
-* NGINX Ingress Controller's IP
-
-    Borrow the IP `192.168.10.240` from MetalLB.
 
 ## Build the cluster (M3)
 
@@ -249,30 +240,86 @@ $ bundle exec itamae ssh -u ubuntu -h framy -j nodes/framy.json recipes/package_
  INFO :   (because it subscribes this resource)
 ```
 
-### Deploy `ingress-nginx` and TLS certificate
+## Publish the sample (M4)
 
-Deploy the Ingress(use `NGINX Ingress Controller`) and TLS terminations on `msfukui.page` with the following command:
+Run each stage from the Mac. The wrapper connects to the enabled control
+plane as ubuntu and uses its local kubeconfig. No sudo is needed. Append
+`--dry-run` to preview Itamae actions. Dry-run skips the kubectl commands.
 
-```
-$ kubectl apply -f manifests/cert-manager/msfukui.issuer.yml 
-issuer.cert-manager.io/msfukui-letsencrypt-production created
-$ kubectl get issuer
-NAME                             READY   AGE
-msfukui-letsencrypt-production   True    37m
+### Controllers
+
+```sh
+./bin/edge_setup edge --dry-run
+./bin/edge_setup edge
 ```
 
-```
-$ kubectl apply -f manifests/ingress/msfukui.ingress.yml 
-ingress.networking.k8s.io/msfukui-ingress created
-$ kubectl get ingress
-NAME              CLASS    HOSTS          ADDRESS          PORTS     AGE
-msfukui-ingress   <none>   msfukui.page   192.168.10.193   80, 443   49m
-$ kubectl get services -n ingress-nginx
-NAME                                 TYPE           CLUSTER-IP      EXTERNAL-IP      PORT(S)                      AGE
-ingress-nginx-controller             LoadBalancer   10.109.101.82   192.168.10.240   80:31760/TCP,443:30423/TCP   6d10h
-ingress-nginx-controller-admission   ClusterIP      10.98.166.150   <none>           443/TCP                      6d10h
+This installs MetalLB v0.16.2 (native L2), cert-manager v1.22.0 and
+Traefik v3.8.3. The release manifests are checksum-verified. Traefik watches
+Ingress resources and Secrets only in `pitanetes-web`. This stage does not
+create the IP pool, LoadBalancer service or ACME accounts. The tested
+kube-proxy mode is iptables. For IPVS, configure strict ARP first.
 
+### LAN verification
+
+Check DHCP reservations, leases and static assignments on the router.
+Exclude the entire pool configured in `nodes/framy.json` from DHCP before
+proceeding. For a single address use a range with identical endpoints.
+Ensure existing NAT rules do not unintentionally publish the test service.
+Keep the Ingress IP and the CoreDNS entry for msfukui.page consistent.
+
+```sh
+./bin/edge_setup lan
+curl --noproxy '*' --resolve pitanetes.test:80:192.168.10.240 http://pitanetes.test/
+ssh ubuntu@192.168.10.191 'kubectl -n pitanetes-web get service,ingress,pods'
 ```
+
+The pool disables automatic allocation. Only Traefik explicitly requests
+192.168.10.240. The LAN stage checks HTTP from framy. Repeat the curl test
+from another LAN device to verify L2 advertisement. The sample nginx
+Deployment backs `msfukui-page-service` in the dedicated namespace.
+
+### Public HTTPS
+
+Confirm control of msfukui.page and review the ACME contact in both Issuers.
+Verify the public A record against the router WAN address and check any
+AAAA record. The cluster resolves the host locally, so a successful request
+from inside the LAN cannot verify public reachability. Arrange inbound TCP
+80 and 443 forwarding to the Ingress IP. Keep port 80 available for HTTP-01
+renewals. Do not forward SSH or Kubernetes API ports for this setup.
+
+From a network outside the LAN, check the HTTP route using the public DNS
+address before requesting a certificate.
+
+```sh
+curl -fsS -H 'Host: pitanetes.test' http://msfukui.page/
+```
+
+Run staging first. The staging certificate is intentionally untrusted by
+browsers. Verify its issuer and SAN from outside the LAN.
+
+```sh
+./bin/edge_setup staging
+openssl s_client -connect msfukui.page:443 -servername msfukui.page </dev/null 2>/dev/null | openssl x509 -noout -issuer -dates -ext subjectAltName
+```
+
+After reviewing staging, run production. This serves the sample on the
+public hostname. Each stage waits for its own Certificate to become Ready
+before changing the TLS Ingress. Production requires a Ready staging
+Certificate. Reapplying staging after requesting production is blocked.
+
+```sh
+./bin/edge_setup production
+ssh ubuntu@192.168.10.191 'kubectl -n pitanetes-web get certificate -o custom-columns=NAME:.metadata.name,READY:.status.conditions[0].status,EXPIRY:.status.notAfter,RENEWAL:.status.renewalTime'
+```
+
+Run `./bin/check_https lan` from the Mac after the switch. From a device
+outside the LAN run `./bin/check_https external` to verify the public DNS
+route, trusted certificate chain, hostname and HTTP response. The external
+check uses the current network, so disconnect from the LAN first. For failures inspect `kubectl -n pitanetes-web get issuer,certificate,order,challenge`
+on framy. Both certificates renew independently while present. After
+production verification, retire the staging certificate and its issuer
+if no longer needed. The staging readiness check is needed for any future
+production setup run.
 
 ## Feature
 
@@ -422,25 +469,9 @@ https://metallb.universe.tf
 
     https://metallb.universe.tf/configuration/
 
-### NGINX Ingress Controller
+### Traefik
 
-https://kubernetes.github.io/
-
-* Installation Guide - Bare-metal
-
-    https://kubernetes.github.io/ingress-nginx/deploy/#bare-metal
-
-* Bare-metal considerations
-
-    https://kubernetes.github.io/ingress-nginx/deploy/baremetal/
-
-* templates/controller-service.yaml
-
-    https://github.com/kubernetes/ingress-nginx/blob/master/charts/ingress-nginx/templates/controller-service.yaml
-
-* Kubernetes + cert-manager + letsencrypt + ingress-nginx-controller環境構築 - Qiita
-
-    https://qiita.com/iqustechtips/items/1ec6b32a98b3fab427d6
+https://doc.traefik.io/traefik/reference/install-configuration/providers/kubernetes/kubernetes-ingress/
 
 ### cert-manager
 

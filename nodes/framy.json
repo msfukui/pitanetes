@@ -16,6 +16,7 @@
     ]
   },
   "metallb": {
+    "ingress_ip": "192.168.10.240",
     "loadbalancer_ip_range": "192.168.10.240-192.168.10.250"
   },
   "recipes": [

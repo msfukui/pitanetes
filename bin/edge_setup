@@ -1,0 +1,14 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative '../lib/setup'
+
+stage = ARGV.shift
+unless %w[edge lan staging production].include?(stage)
+  abort 'Usage: bin/edge_setup edge|lan|staging|production [--dry-run]'
+end
+
+master = Setup.control_plane
+path = Setup.hosts.find { |_, host| host == master }.first
+exec 'bundle', 'exec', 'itamae', 'ssh', *ARGV, '--no-sudo',
+     '-u', master.fetch('user'), '-h', master.fetch('ip'), '-j', path, "roles/#{stage}.rb"
