@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+kubectl -n kube-system rollout status deployment/kube-state-metrics --timeout=90s
+metrics=$(kubectl get --raw /api/v1/namespaces/kube-system/services/http:kube-state-metrics:http-metrics/proxy/metrics)
+printf '%s\n' "$metrics" | awk '
+  /^kube_node_status_condition\{/ && /condition="Ready"/ && /status="true"/ && $NF == 1 {
+    print
+    if (/node="framy"/) framy = 1
+    if (/node="painty"/) painty = 1
+  }
+  /^kube_pod_status_ready\{/ && /namespace="pitanetes-web"/ && /pod="sample-/ && /condition="true"/ && $NF == 1 {
+    print
+    sample = 1
+  }
+  END {
+    if (!framy || !painty || !sample) {
+      print "Expected Ready metrics for framy, painty and the sample Pod" > "/dev/stderr"
+      exit 1
+    }
+  }
+'

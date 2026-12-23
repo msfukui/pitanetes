@@ -2,10 +2,10 @@
 
 require_relative '../../lib/edge'
 
-url = 'https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-native.yaml'
-checksum = 'e5f7c268f114c446dc60aaad71b7cabf861f637743e033e354d7d48592807c6d'
+url = "https://raw.githubusercontent.com/metallb/metallb/#{Versions::METALLB}/config/manifests/metallb-native.yaml"
+checksum = Versions::METALLB_SHA256
 
-execute 'install MetalLB v0.16.2' do
+execute "install MetalLB #{Versions::METALLB}" do
   command <<~SH
     #{Edge.install(url, checksum)}
     kubectl -n metallb-system rollout status deployment/controller --timeout=300s

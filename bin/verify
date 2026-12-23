@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+for file in lib/*.rb roles/*.rb recipes/*/*.rb test/*.rb bin/*; do
+  case "$(head -1 "$file")" in
+    '#!/bin/sh') sh -n "$file" ;;
+    *) ruby -c "$file" >/dev/null ;;
+  esac
+done
+ruby -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'

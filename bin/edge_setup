@@ -4,8 +4,8 @@
 require_relative '../lib/setup'
 
 stage = ARGV.shift
-unless %w[edge lan staging production].include?(stage)
-  abort 'Usage: bin/edge_setup edge|lan|staging|production [--dry-run]'
+unless %w[edge lan staging production metrics].include?(stage)
+  abort 'Usage: bin/edge_setup edge|lan|staging|production|metrics [--dry-run]'
 end
 
 master = Setup.control_plane

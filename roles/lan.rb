@@ -17,7 +17,7 @@ end
 execute 'verify sample via the LAN address' do
   command <<~SH
     set -eu
-    #{Edge.apply(Edge.render('manifests/sample/nginx.deployment.sample.yml'))}
+    #{Edge.apply(Edge.render('manifests/sample/nginx.deployment.sample.yml.erb'))}
     #{Edge.apply(Edge.render('manifests/sample/nginx.service.sample.yml'))}
     #{Edge.apply(Edge.render('manifests/sample/nginx.ingress.sample.yml'))}
     kubectl -n pitanetes-web rollout status deployment/sample --timeout=180s
