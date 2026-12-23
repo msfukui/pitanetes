@@ -92,7 +92,7 @@ spec:
       serviceAccountName: traefik
       containers:
         - name: traefik
-          image: traefik:v3.8.3
+          image: traefik:<%= versions::TRAEFIK %>
           args:
             - --global.checknewversion=false
             - --global.sendanonymoususage=false

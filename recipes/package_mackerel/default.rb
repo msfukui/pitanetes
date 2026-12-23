@@ -1,33 +1,35 @@
 # frozen_string_literal: true
 
 require 'itamae/secrets'
-node[:secrets] = Itamae::Secrets(File.join(__dir__, '..', '..', 'secrets'))
-api_key = node[:secrets][:mackerel_api_key]
-role    = node[:host][:role]
+require_relative '../../lib/versions'
 
-execute 'mackerel\'s setup' do
-  command 'wget -q -O - https://mackerel.io/file/script/setup-apt-v2.sh | sh'
-  not_if 'apt list mackerel-agent | grep "mackerel-agent"'
-end
+secrets = Itamae::Secrets(File.expand_path('../../secrets', __dir__))
+api_key = secrets[:mackerel_api_key].to_s.strip
+raise 'Missing or invalid mackerel_api_key' unless api_key.match?(/\A[A-Za-z0-9_-]+\z/)
 
-execute 'Update apt resources' do
-  command 'sudo apt update -y'
-end
+role = node[:host][:role]
+version = Versions::MACKEREL
+url = "https://github.com/mackerelio/mackerel-agent/releases/download/v#{version}/mackerel-agent_#{version}-1.systemd_arm64.deb"
 
-# Install mackerel-agent
-%w[
-  mackerel-agent
-].each do |p|
-  package p do
-    action :install
-  end
+execute "install mackerel-agent #{version}" do
+  command <<~SH
+    set -eu
+    test "$(dpkg --print-architecture)" = arm64
+    package=$(mktemp --suffix=.deb)
+    trap 'rm -f "$package"' EXIT
+    curl -fsSL --proto '=https' --proto-redir '=https' '#{url}' -o "$package"
+    echo "#{Versions::MACKEREL_SHA256}  $package" | sha256sum -c -
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
+  SH
+  not_if "test \"$(dpkg-query -W -f='${Version}' mackerel-agent 2>/dev/null)\" = '#{version}-1.systemd'"
 end
 
 template '/etc/mackerel-agent/mackerel-agent.conf' do
   action :create
   path '/etc/mackerel-agent/mackerel-agent.conf'
   source './templates/etc/mackerel-agent/mackerel-agent.conf.erb'
-  mode '644'
+  mode '600'
+  sensitive true
   owner 'root'
   group 'root'
   variables(api_key: api_key, role: role)
@@ -43,6 +45,6 @@ remote_file '/etc/mackerel-agent/mackerel-plugin-cpu-temperature-raspi' do
 end
 
 service 'mackerel-agent' do
-  action %i[start enable]
+  action %i[enable start]
   subscribes :restart, 'template[/etc/mackerel-agent/mackerel-agent.conf]'
 end

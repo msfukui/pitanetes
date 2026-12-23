@@ -4,7 +4,6 @@ metadata:
   labels:
     app.kubernetes.io/component: exporter
     app.kubernetes.io/name: kube-state-metrics
-    app.kubernetes.io/version: 2.4.2
   name: kube-state-metrics
   namespace: kube-system
 spec:
@@ -17,14 +16,14 @@ spec:
       labels:
         app.kubernetes.io/component: exporter
         app.kubernetes.io/name: kube-state-metrics
-        app.kubernetes.io/version: 2.4.2
     spec:
       automountServiceAccountToken: true
       containers:
-      - image: k8s.gcr.io/kube-state-metrics/kube-state-metrics:v2.4.2
+      - image: registry.k8s.io/kube-state-metrics/kube-state-metrics:<%= versions::KUBE_STATE_METRICS %>
+        args: ["--resources=nodes,pods"]
         livenessProbe:
           httpGet:
-            path: /healthz
+            path: /livez
             port: 8080
           initialDelaySeconds: 5
           timeoutSeconds: 5
@@ -36,7 +35,7 @@ spec:
           name: telemetry
         readinessProbe:
           httpGet:
-            path: /
+            path: /readyz
             port: 8081
           initialDelaySeconds: 5
           timeoutSeconds: 5

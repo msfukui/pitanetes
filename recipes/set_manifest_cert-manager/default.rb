@@ -2,10 +2,10 @@
 
 require_relative '../../lib/edge'
 
-url = 'https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml'
-checksum = '31988d40b809e2a07393c3fbcb954601bc262fb50e2c6bfb394f8acf57a348fd'
+url = "https://github.com/cert-manager/cert-manager/releases/download/#{Versions::CERT_MANAGER}/cert-manager.yaml"
+checksum = Versions::CERT_MANAGER_SHA256
 
-execute 'install cert-manager v1.22.0' do
+execute "install cert-manager #{Versions::CERT_MANAGER}" do
   command <<~SH
     #{Edge.install(url, checksum)}
     for deployment in cert-manager cert-manager-cainjector cert-manager-webhook; do

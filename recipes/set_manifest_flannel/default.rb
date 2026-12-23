@@ -2,8 +2,8 @@
 
 require_relative '../../lib/cluster'
 
-version = 'v0.29.0'
-checksum = '7d26cd507c544cadf9efc2f13f48e9820bc2e593cdd0ea3149f3649c50799b5e'
+version = Versions::FLANNEL
+checksum = Versions::FLANNEL_SHA256
 
 execute "apply Flannel #{version}" do
   command <<~SH

@@ -2,12 +2,13 @@
 
 require 'erb'
 require 'ipaddr'
+require_relative 'versions'
 
 module Edge
   module_function
 
   def render(path, **vars)
-    ERB.new(File.read(File.expand_path("../#{path}", __dir__))).result_with_hash(vars)
+    ERB.new(File.read(File.expand_path("../#{path}", __dir__))).result_with_hash(versions: Versions, **vars)
   end
 
   def pool_options(node)
