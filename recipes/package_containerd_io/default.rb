@@ -1,40 +1,34 @@
 # frozen_string_literal: true
 
-# Uninstall old versions containerd.io
-%w[
-  docker
-  docker-engine
-  docker.io
-  containerd
-  runc
-].each do |p|
-  package p do
-    action :remove
-  end
+package 'containerd'
+
+execute 'require containerd 2.x' do
+  command "containerd --version | grep -Eq ' v?2[.]'"
 end
 
-# Install using the repository for containerd.io
-%w[
-  apt-transport-https
-  ca-certificates
-  curl
-  gnupg-agent
-  software-properties-common
-].each do |p|
-  package p do
-    action :install
-  end
+directory '/etc/containerd' do
+  mode '755'
 end
 
-execute 'Update apt resources' do
-  command 'sudo apt update -y'
+service 'containerd' do
+  action [:enable, :start]
 end
 
-# Install containerd.io
-%w[
-  containerd.io
-].each do |p|
-  package p do
-    action :install
-  end
+file '/etc/containerd/config.toml' do
+  content <<~TOML
+    version = 3
+
+    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc]
+      runtime_type = "io.containerd.runc.v2"
+      [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+        SystemdCgroup = true
+  TOML
+  owner 'root'
+  group 'root'
+  mode '644'
+  notifies :restart, 'service[containerd]', :immediately
+end
+
+execute 'check containerd CRI' do
+  command "ctr plugins ls | grep -Eq '^io[.]containerd[.]grpc[.]v1[[:space:]]+cri[[:space:]].*ok[[:space:]]*$'"
 end

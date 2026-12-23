@@ -1,0 +1,17 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'itamae/cli'
+require 'specinfra/backend/ssh'
+
+# sudo-rs prefixes the prompt that Specinfra expects at the start of a line.
+module SudoWs
+  private
+
+  def sudo
+    super.sub(/\Asudo(?= |\z)/, '/usr/bin/sudo.ws')
+  end
+end
+
+Specinfra::Backend::Ssh.prepend(SudoWs)
+Itamae::CLI.start
