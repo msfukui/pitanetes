@@ -1,6 +1,7 @@
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
+  namespace: pitanetes-web
   name: msfukui-letsencrypt-production
 spec:
   acme:
@@ -11,4 +12,5 @@ spec:
     solvers:
     - http01:
         ingress:
-          class: nginx
+          ingressClassName: traefik
+          serviceType: ClusterIP

@@ -1,15 +1,16 @@
 # frozen_string_literal: true
 
-# c.f. https://cert-manager.io/docs/installation/kubernetes/
+require_relative '../../lib/edge'
 
-user = node[:host][:user]
+url = 'https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml'
+checksum = '31988d40b809e2a07393c3fbcb954601bc262fb50e2c6bfb394f8acf57a348fd'
 
-# cert-manager's manifest URL
-cert_manager_url = 'https://github.com/jetstack/cert-manager/releases/download/v1.8.0/cert-manager.yaml'
-
-execute 'Installration: kubectl apply -f cert-manager_url' do
-  command "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    "kubectl apply -f #{cert_manager_url}"
-  not_if  "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    "kubectl get pods --namespace cert-manager | grep 'cert-manager'"
+execute 'install cert-manager v1.22.0' do
+  command <<~SH
+    #{Edge.install(url, checksum)}
+    for deployment in cert-manager cert-manager-cainjector cert-manager-webhook; do
+      kubectl -n cert-manager rollout status deployment/$deployment --timeout=300s
+    done
+    kubectl wait --for=condition=Established crd/issuers.cert-manager.io crd/certificates.cert-manager.io --timeout=90s
+  SH
 end

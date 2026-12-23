@@ -1,53 +1,15 @@
 # frozen_string_literal: true
 
-# c.f. https://metallb.universe.tf/installation/
+require_relative '../../lib/edge'
 
-user = node[:host][:user]
-loadbalancer_ip_range = node[:metallb][:loadbalancer_ip_range]
+url = 'https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-native.yaml'
+checksum = 'e5f7c268f114c446dc60aaad71b7cabf861f637743e033e354d7d48592807c6d'
 
-# Metallb's manifest URL
-metallb_url = 'https://raw.githubusercontent.com/metallb/metallb/v0.13.7/config/manifests/metallb-native.yaml'
-
-execute 'Preparation: editing kube-proxy config' do
-  command "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    'kubectl get configmap kube-proxy -n kube-system -o yaml | ' \
-    'sed -e "s/strictARP: false/strictARP: true/" | ' \
-    'kubectl apply -f - -n kube-system'
-  only_if "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    'kubectl get configmap kube-proxy -n kube-system -o yaml | ' \
-    'sed -e "s/strictARP: false/strictARP: true/" | ' \
-    'kubectl diff -f - -n kube-system'
-end
-
-execute 'Installration: kubectl apply -f metallb_url' do
-  command "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    "kubectl apply -f #{metallb_url} && " \
-    'kubectl create secret generic -n metallb-system memberlist --from-literal=secretkey="$(openssl rand -base64 128)"'
-  not_if  "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    "kubectl get pods --all-namespaces | grep 'metallb-system'"
-end
-
-directory "/home/#{user}/manifests/pitanetes/metallb" do
-  action :create
-  path "/home/#{user}/manifests/pitanetes/metallb"
-  mode '750'
-  owner user
-  group user
-end
-
-template "/home/#{user}/manifests/pitanetes/metallb/MetalLB-L2.yml" do
-  action :create
-  path "/home/#{user}/manifests/pitanetes/metallb/MetalLB-L2.yml"
-  source './templates/manifests/pitanetes/metallb/MetalLB-L2.yml.erb'
-  mode '640'
-  owner user
-  group user
-  variables(loadbalancer_ip_range: loadbalancer_ip_range)
-end
-
-execute 'Configuration: kubectl apply -f MetalLB-L2.yml' do
-  command "export KUBECONFIG=/home/#{user}/.kube/config && " \
-    "kubectl apply -f /home/#{user}/manifests/pitanetes/metallb/MetalLB-L2.yml"
-  subscribes :run, "template[/home/#{user}/manifests/pitanetes/metallb/MetalLB-L2.yml]"
-  action :nothing
+execute 'install MetalLB v0.16.2' do
+  command <<~SH
+    #{Edge.install(url, checksum)}
+    kubectl -n metallb-system rollout status deployment/controller --timeout=300s
+    kubectl -n metallb-system rollout status daemonset/speaker --timeout=300s
+    kubectl wait --for=condition=Established crd/ipaddresspools.metallb.io crd/l2advertisements.metallb.io --timeout=90s
+  SH
 end
