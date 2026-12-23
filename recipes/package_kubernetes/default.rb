@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-version = '1.38.0'
+require_relative '../../lib/cluster'
+
+version = Cluster::VERSION
 pattern = version.gsub('.', '[.]')
 minor = version.split('.').first(2).join('.')
 repo = "https://pkgs.k8s.io/core:/stable:/v#{minor}/deb/"

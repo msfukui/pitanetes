@@ -1,6 +1,7 @@
 {
   "host": {
     "name": "spotty",
+    "enabled": false,
     "user": "ubuntu",
     "ip": "192.168.10.192",
     "timezone": "Asia/Tokyo",

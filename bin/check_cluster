@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+kubectl get nodes -o wide
+kubectl wait --for=condition=Ready node/framy node/painty --timeout=180s
+kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+kubectl -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=180s
+kubectl -n kube-system wait --for=condition=Ready pod -l k8s-app=kube-dns --timeout=180s
+
+namespace="pitanetes-check-$$"
+kubectl create namespace "$namespace"
+trap 'kubectl delete namespace "$namespace" --wait=false' EXIT
+kubectl -n "$namespace" wait --for=create serviceaccount/default --timeout=120s
+
+kubectl -n "$namespace" run web --image=busybox:1.37.0 --restart=Never \
+  --overrides='{"spec":{"nodeName":"framy"}}' --command -- \
+  sh -c 'mkdir /www && echo pitanetes >/www/index.html && exec httpd -f -p 8080 -h /www'
+kubectl -n "$namespace" expose pod web --port=8080
+kubectl -n "$namespace" wait --for=condition=Ready pod/web --timeout=120s
+ip=$(kubectl -n "$namespace" get pod web -o jsonpath='{.status.podIP}')
+
+kubectl -n "$namespace" run client --image=busybox:1.37.0 --restart=Never \
+  --overrides='{"spec":{"nodeName":"painty"}}' --command -- sleep 300
+kubectl -n "$namespace" wait --for=condition=Ready pod/client --timeout=120s
+kubectl -n "$namespace" exec client -- nslookup kubernetes.default.svc.cluster.local
+for host in "$ip" "web.$namespace.svc.cluster.local"; do
+  echo "Checking HTTP from painty to $host"
+  kubectl -n "$namespace" exec client -- sh -c '
+    for attempt in 1 2 3 4 5 6; do
+      if body=$(wget -T 5 -qO- "$1") && [ "$body" = pitanetes ]; then
+        echo "$body"
+        exit 0
+      fi
+      sleep 2
+    done
+    exit 1
+  ' sh "http://$host:8080/"
+done
