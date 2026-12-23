@@ -1,22 +1,6 @@
 #!/usr/bin/env ruby
-
 # frozen_string_literal: true
 
-options = ARGV.join(' ')
+require_relative '../lib/setup'
 
-require 'json'
-
-# worker node's hostname list
-hosts = []
-Dir.glob('nodes/*.json') do |f|
-  j = JSON.parse(File.open(f).read)
-  hosts << j['host'] unless j['host']['master']
-end
-
-# Setup k8s worker nodes
-hosts.each do |host|
-  puts "Setup master node: [#{host['name']}]"
-  system("bundle exec itamae ssh #{options} -u #{host['user']} -h #{host['name']} " \
-         "-j nodes/#{host['name']}.json " \
-         'roles/default.rb')
-end
+Setup.run(master: false, options: ARGV)
