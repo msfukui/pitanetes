@@ -190,19 +190,29 @@ perl -e '
 """
 
 
-def start(image, archive, identity, sha256):
+def preflight(image):
     manifest = json.dumps(pod(image)).encode()
     current = remote("get", "deploy", "ytsheet-preview", "-o",
                      "jsonpath={.spec.template.spec.containers[0].image}")
     if current.decode() != image:
         raise ValueError("Only the verified preview image is allowed")
     remote("create", "--dry-run=server", "-f", "-", data=manifest)
+    return manifest
+
+
+def start(image, archive, identity, sha256):
+    manifest = preflight(image)
     if archive.stat().st_size > 72 * 1024 * 1024 or hashlib.sha256(archive.read_bytes()).hexdigest() != sha256.lower():
         raise ValueError("Archive does not match the sender's SHA256")
     entries = decrypt(archive, identity)
     if not entries.get("_core/users.cgi"):
         raise ValueError("Missing user inventory for existing-account rehearsal")
     print(json.dumps(summary(entries), indent=2))
+    launch(manifest, entries)
+    print("Rehearsal ready for up to one hour. Use tunnel, then stop.")
+
+
+def launch(manifest, entries):
     remote("create", "-f", "-", data=manifest)
     try:
         remote("wait", "--for=jsonpath={.status.phase}=Running", "pod/" + NAME, "--timeout=180s")
@@ -212,7 +222,6 @@ def start(image, archive, identity, sha256):
     except BaseException:
         stop()
         raise
-    print("Rehearsal ready for up to one hour. Use tunnel, then stop.")
 
 
 def stop():
@@ -220,10 +229,9 @@ def stop():
     print("Rehearsal stopped")
 
 
-def tunnel():
+def tunnel_command():
     command = shlex.join(KUBECTL + ["port-forward", "--address=127.0.0.1", "pod/" + NAME, "18443:8443"])
-    subprocess.run(SSH[:-1] + ["-o", "ExitOnForwardFailure=yes", "-L",
-                              "127.0.0.1:18443:127.0.0.1:18443", HOST, command], check=True)
+    return SSH[:-1] + ["-o", "ExitOnForwardFailure=yes", "-L", "127.0.0.1:18443:127.0.0.1:18443", HOST, command]
 
 
 if __name__ == "__main__":
@@ -245,6 +253,6 @@ if __name__ == "__main__":
     elif args.action == "stop":
         stop()
     elif args.action == "tunnel":
-        tunnel()
+        subprocess.run(tunnel_command(), check=True)
     else:
         register(args.action == "rotate")

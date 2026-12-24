@@ -1,0 +1,45 @@
+import unittest
+from unittest.mock import MagicMock, patch
+
+import login_check as check
+
+
+class LoginCheckTest(unittest.TestCase):
+    @patch("login_check.CHROME")
+    @patch("login_check.sys.stdin.isatty", return_value=True)
+    @patch("login_check.r")
+    def test_missing_secret_never_starts_pod(self, api, tty, chrome):
+        api.remote.return_value = b""
+        with self.assertRaisesRegex(RuntimeError, "OAuth keys missing"):
+            check.run("image")
+        api.launch.assert_not_called()
+
+    @patch("login_check.CHROME")
+    @patch("login_check.sys.stdin.isatty", return_value=True)
+    @patch("login_check.r")
+    @patch("login_check.subprocess.Popen")
+    @patch("login_check.check_tls", side_effect=RuntimeError("TLS"))
+    @patch("login_check.browser_check")
+    def test_failed_tls_cleans_up_without_opening_browser(self, browser, tls, process, api, tty, chrome):
+        api.remote.return_value = b"ready"
+        with self.assertRaisesRegex(RuntimeError, "TLS"):
+            check.run("image")
+        api.launch.assert_called_once_with(api.preflight.return_value, {"_core/users.cgi": b""})
+        browser.assert_not_called()
+        process.return_value.__enter__.return_value.terminate.assert_called_once()
+        api.stop.assert_called_once()
+
+    @patch("login_check.tempfile.TemporaryDirectory")
+    @patch("login_check.subprocess.Popen")
+    @patch("builtins.input", return_value="")
+    @patch("login_check.session", side_effect=["active", "signed-out"])
+    def test_checks_login_and_logout(self, session, prompt, process, profile):
+        profile.return_value.__enter__.return_value = "isolated"
+        browser = process.return_value.__enter__.return_value
+        browser.poll.return_value = None
+        tunnel = MagicMock()
+        tunnel.poll.return_value = None
+        check.browser_check(tunnel)
+        self.assertEqual(session.call_count, 2)
+        self.assertIn("--user-data-dir=isolated", process.call_args.args[0])
+        browser.terminate.assert_called_once()

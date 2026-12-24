@@ -37,6 +37,22 @@ python3 rehearsal.py register
 設定は5系統の検証用 config.cgi と同じ場所に読み取り専用で投影する。Google OAuth は全系統で共通。
 本番用システム設定の差分確認は別途必要。
 
+### コピー取得前のログイン確認
+
+Mac の専用ディレクトリには、確認済みのイメージ参照を digest 付きで image ファイルに保存し、
+tools サブディレクトリに login_check.py、rehearsal.py、transfer.py を置く。実データの移行前に
+単独で実施できる。次のコマンドは空の一時 Pod を作成し、TLS の検証後に専用の Chrome を開く。
+
+```sh
+python3 "$HOME/Library/Application Support/pitanetes/ytsheet-rehearsal/tools/login_check.py"
+```
+
+DX3rd で Google ログインを実行し、一覧に戻ったらログアウト前に端末で Enter を押す。
+Google login OK の表示後に同じ画面からログアウトし、再度 Enter を押す。
+Logout OK と Rehearsal stopped を確認する。操作中に Ctrl+C で中断した場合も終了処理が走る。
+強制終了等で一時 Pod が残った場合は rehearsal.py stop で削除する。
+この確認では一時ユーザーを作成する。移行元アカウントとの一致はコピー復元後に別途検証する。
+
 ## 3. 暗号化コピーを一時 Pod に復元
 
 Windows から別経路で受け取った SHA256 と、確認済みのイメージ参照を指定する。
