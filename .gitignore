@@ -6,3 +6,5 @@
 .pitanetes_k8s_master_config
 # itamae-secrets secret directory
 /secrets
+
+__pycache__/

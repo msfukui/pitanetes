@@ -3,7 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
+import stat
 import subprocess
 import tempfile
 from zipfile import ZipFile
@@ -22,26 +22,37 @@ def paths(base):
             yield Path(parent) / name
 
 
+def linked(path):
+    info = path.lstat()
+    return path.is_symlink() or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def excluded(name):
+    parts = name.casefold().split("/")
+    return (name.casefold() in ("_core/login_users.cgi", "_core/token.cgi")
+            or parts[-1].endswith((".lock", ":zone.identifier")) or ".tmp" in parts)
+
+
 def inventory(root, layout):
+    if not root.is_dir() or linked(root):
+        raise ValueError("Source root must be a regular directory")
     entries = {}
     total = 0
     for system in SYSTEMS:
         base = root / system
-        if base.is_symlink():
+        if not base.is_dir() or linked(base):
             raise ValueError("Linked system directory")
         if layout == "legacy":
             base = base / "data"
-        if base.is_symlink() or not base.is_dir():
+        if not base.is_dir() or linked(base):
             raise ValueError(f"Missing or linked directory for {system}")
         for path in paths(base):
-            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            if linked(path) or not (path.is_file() or path.is_dir()):
                 raise ValueError("Only regular files and directories are supported")
             if path.is_dir():
                 continue
             name = system + "/" + path.relative_to(base).as_posix()
-            if name in ("_core/login_users.cgi", "_core/token.cgi"):
-                continue
-            if path.name.endswith((".lock", ":Zone.Identifier")) or ".tmp" in path.relative_to(base).parts:
+            if excluded(name):
                 continue
             check_name(name)
             total += path.stat().st_size
@@ -54,7 +65,7 @@ def inventory(root, layout):
 def check_name(name):
     parts = name.split("/")
     if (len(parts) < 2 or parts[0] not in SYSTEMS or "\\" in name or ":" in name
-            or any(p in ("", ".", "..") for p in parts)):
+            or any(not p or p.endswith((" ", ".")) or any(ord(c) < 32 for c in p) for p in parts)):
         raise ValueError("Invalid snapshot path")
 
 
@@ -87,9 +98,7 @@ def backup(root, layout, archive, recipient):
     return summary(entries)
 
 
-def restore(archive, identity, destination):
-    if destination.exists() or destination.is_symlink():
-        raise ValueError("Restore requires a new directory")
+def decrypt(archive, identity):
     if archive.stat().st_size > LIMIT + 8 * 1024 * 1024:
         raise ValueError("Encrypted file is too large")
     data = subprocess.run(["age", "-d", "-i", str(identity), str(archive.resolve())],
@@ -99,23 +108,36 @@ def restore(archive, identity, destination):
         if len(files) != len(set(z.namelist())) or sum(f.file_size for f in files) > LIMIT + 4096:
             raise ValueError("Duplicate entries or oversized snapshot")
         manifest = json.loads(z.read("manifest.json"))
-        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
-            stage = Path(temp) / "data"
-            for system in SYSTEMS:
-                (stage / system).mkdir(parents=True)
-            for f in files:
-                if f.filename == "manifest.json":
-                    continue
-                check_name(f.filename)
-                target = stage / f.filename
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with target.open("xb") as out, z.open(f) as src:
-                    shutil.copyfileobj(src, out)
-            restored = inventory(stage, "pv")
-            if not restored or summary(restored) != manifest or len(restored) != len(files) - 1:
-                raise ValueError("Restored inventory differs")
-            stage.rename(destination)
-    return manifest
+        entries = {}
+        for f in files:
+            if f.filename == "manifest.json":
+                continue
+            check_name(f.filename)
+            if excluded(f.filename):
+                raise ValueError("Unexpected session or temporary file")
+            entries[f.filename] = z.read(f)
+        if not entries or summary(entries) != manifest:
+            raise ValueError("Invalid snapshot inventory")
+        return entries
+
+
+def restore(archive, identity, destination):
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Restore requires a new directory")
+    entries = decrypt(archive, identity)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        stage = Path(temp) / "data"
+        for system in SYSTEMS:
+            (stage / system).mkdir(parents=True)
+        for name, content in entries.items():
+            target = stage / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as out:
+                out.write(content)
+        if inventory(stage, "pv") != entries:
+            raise ValueError("Restored content differs")
+        stage.rename(destination)
+    return summary(entries)
 
 
 if __name__ == "__main__":

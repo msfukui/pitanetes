@@ -20,3 +20,19 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y age
       - run: python3 -m unittest -v
         working-directory: tools/ytsheet
+  windows-transfer:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install verified age tools
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'age.zip'
+          Invoke-WebRequest 'https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-windows-amd64.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '127128b0b996b289f83515cf623665c720260cbfbb3546fbf5954e5f50b7b45f') { throw 'Unexpected age archive' }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          (Get-Item "$env:RUNNER_TEMP/age/age.exe").DirectoryName >> $env:GITHUB_PATH
+      - run: python -m unittest -v
+        working-directory: tools/ytsheet

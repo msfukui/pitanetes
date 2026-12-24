@@ -1,9 +1,10 @@
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from transfer import SYSTEMS, backup, check_name, inventory, restore
+from transfer import SYSTEMS, backup, check_name, decrypt, inventory, restore
 
 
 class TransferTest(unittest.TestCase):
@@ -63,3 +64,22 @@ class TransferTest(unittest.TestCase):
         for path in ("../file", "myth/../file", "/tmp/file", "gs/C:file", "gs/..\\file"):
             with self.assertRaises(ValueError):
                 check_name(path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction")
+    def test_junction_is_not_followed(self):
+        link = self.source / "gs/data/junction"
+        subprocess.run(["cmd.exe", "/c", "mklink", "/J", str(link), str(self.source / "myth")], check=True)
+        with self.assertRaises(ValueError):
+            inventory(self.source, "legacy")
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell")
+    def test_windows_export(self):
+        subprocess.run(["pwsh", "-NoProfile", "-File", "backup-windows.ps1",
+                        "-Root", str(self.source), "-Recipient", self.recipient,
+                        "-Archive", str(self.archive)], check=True)
+        self.assertEqual(inventory(self.source, "legacy"), decrypt(self.archive, self.key))
+
+    def test_session_exclusion_is_case_insensitive(self):
+        (self.source / "_core/data/TOKEN.CGI.lock").write_bytes(b"lock")
+        (self.source / "_core/data/Login_Users.CGI").write_bytes(b"session")
+        self.assertEqual(len(inventory(self.source, "legacy")), 2)

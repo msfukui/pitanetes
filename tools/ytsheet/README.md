@@ -50,3 +50,23 @@ python3 transfer.py backup "$PV_ROOT" /secure/after.age --layout pv --recipient 
 ```
 
 再起動後に動作を確認する。日次の自動実行、保管期間、外部保管先、失敗通知は別途設定する。
+
+## Windows 担当者向けの取得手順
+
+1. 作業前に運用担当者と書き込みを止める時間を決める。PowerShell で
+   `py -3 --version` または `python --version` と `age --version` を確認する。
+   Mac 側で作成した age 公開鍵を別経路でも照合する。秘密鍵は受け取らない。
+2. 旧環境の更新を止め、実行中の保存処理が終わったら、次の例のパスを変更して
+   このフォルダで実行する。出力先には Web 公開ディレクトリと Git 管理外の
+   既存フォルダを指定する。システムごとの data は空でも必要。
+3. 成功時の領域別集計と SHA256 を記録し、暗号化ファイルだけを合意した非公開経路で渡す。
+   リハーサルでは取得直後に旧環境の更新を再開する。失敗時も状況を確認して再開し、
+   未完成ファイルを渡さない。本番切り替え時は最終確認まで更新を停止したままにする。
+
+```powershell
+$recipient = Read-Host 'Mac age public key'
+.\backup-windows.ps1 -Root 'C:\web\ytsheet2' -Recipient $recipient -Archive 'D:\Transfer\rehearsal-01.age'
+```
+
+リンク、ジャンクション、再解析ポイントがある場合は取得を中断する。
+認証情報やシステム設定はこのアーカイブには追加しない。
