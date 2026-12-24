@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: pitanetes-web
+  name: ytsheet-preview
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ytsheet-preview}
+  template:
+    metadata:
+      labels: {app: ytsheet-preview}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets:
+        - name: ytsheet-pull
+      containers:
+        - name: web
+          image: IMAGE_DIGEST
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /ytsheet2/dx3rd/, port: http}
+            timeoutSeconds: 5
+            periodSeconds: 30
+          livenessProbe:
+            httpGet: {path: /ytsheet2/, port: http}
+            timeoutSeconds: 3
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/ytsheet, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: data, subPath: _core, mountPath: /srv/ytsheet2/_core/data}
+            - {name: data, subPath: dx3rd, mountPath: /srv/ytsheet2/dx3rd/data}
+            - {name: data, subPath: gs, mountPath: /srv/ytsheet2/gs/data}
+            - {name: data, subPath: sw2.0, mountPath: /srv/ytsheet2/sw2.0/data}
+            - {name: data, subPath: sw2.5, mountPath: /srv/ytsheet2/sw2.5/data}
+      volumes:
+        - name: config
+          secret: {secretName: ytsheet-preview}
+        - name: tmp
+          emptyDir: {sizeLimit: 128Mi}
+        - name: data
+          persistentVolumeClaim: {claimName: ytsheet-preview}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: pitanetes-web
+  name: ytsheet-preview
+spec:
+  selector: {app: ytsheet-preview}
+  ports:
+    - {port: 80, targetPort: http}
