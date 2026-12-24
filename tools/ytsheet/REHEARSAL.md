@@ -57,13 +57,15 @@ rotate はクライアント ID を変更しない。Google の deleted_client �
 
 Mac の専用ディレクトリには、確認済みのイメージ参照を digest 付きで image ファイルに保存し、
 tools サブディレクトリに login_check.py、rehearsal.py、transfer.py を置く。実データの移行前に
-単独で実施できる。次のコマンドは空の一時 Pod を作成し、TLS の検証後に専用の Chrome を開く。
+単独で実施できる。次のコマンドは空の一時 Pod で5系統の HTTPS と認証開始時の転送先を確認する。
+ブラウザは開かず、Google への転送も追跡しない。Google 側のクライアントの有効性やシークレットの正否は未確認となる。
 
 ```sh
 python3 "$HOME/Library/Application Support/pitanetes/ytsheet-rehearsal/tools/login_check.py"
 ```
 
-DX3rd で Google ログインを実行し、一覧に戻ったらログアウト前に端末で Enter を押す。
+実ログインは端末とアカウントの利用が許可されている場合に限り、上記コマンドの末尾に --interactive を追加する。
+専用の Chrome が開いたら DX3rd で Google ログインを実行し、一覧に戻ったらログアウト前に端末で Enter を押す。
 Google login OK の表示後に同じ画面からログアウトし、再度 Enter を押す。
 Logout OK と Rehearsal stopped を確認する。操作中に Ctrl+C で中断した場合も終了処理が走る。
 強制終了等で一時 Pod が残った場合は rehearsal.py stop で削除する。
@@ -104,7 +106,7 @@ profile=$(mktemp -d)
   https://msfukui.page/ytsheet2/
 ```
 
-専用ブラウザで接続先が 127.0.0.1:18443 と確認できる場合だけログインする。
+許可された端末とアカウントを使用し、専用ブラウザで接続先が 127.0.0.1:18443 と確認できる場合だけログインする。
 既存シート所有者が操作し、ブラウザの同期やパスワード保存を有効にしない。
 5系統での Google ログイン後、ログアウトする前に別の端末で `python3 rehearsal.py verify` を実行する。
 既存アカウントのセッションがあり、ユーザー台帳が移行時から変化していないことを確認する。

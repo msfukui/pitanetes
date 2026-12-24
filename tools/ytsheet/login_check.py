@@ -1,3 +1,4 @@
+import argparse
 import socket
 import subprocess
 import sys
@@ -7,6 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import rehearsal as r
+from transfer import SYSTEMS
 
 CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 URL = "https://msfukui.page/ytsheet2/"
@@ -30,27 +32,27 @@ def session():
     return r.remote("exec", r.NAME, "-c", "web", "--", "sh", "-ec", SESSION).decode()
 
 
-def check_redirect(location):
+def check_redirect(location, system):
     target = urlsplit(location)
     params = parse_qs(target.query)
     if (target.scheme, target.netloc, target.path) != ("https", "accounts.google.com", "/o/oauth2/v2/auth"):
         raise RuntimeError("Unexpected Google authorization endpoint")
-    if params.get("redirect_uri") != [URL + "dx3rd/oauth.cgi"]:
+    if params.get("redirect_uri") != [URL + system + "/oauth.cgi"]:
         raise RuntimeError("Unexpected callback URI")
     if not params.get("client_id") or "client_secret" in params or not params.get("state"):
         raise RuntimeError("Invalid authorization parameters")
 
 
-def check_tls(tunnel, port):
+def check_tls(tunnel, port, system):
     for _ in range(20):
         if tunnel.poll() is not None:
             raise RuntimeError("SSH tunnel closed")
-        result = subprocess.run(["curl", "--noproxy", "*", "--max-time", "4", "-s",
+        result = subprocess.run(["curl", "-q", "--noproxy", "*", "--max-time", "4", "-s",
                                  "--connect-to", f"msfukui.page:443:127.0.0.1:{port}",
-                                 "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", URL + "dx3rd/oauth.cgi?start=1"],
+                                 "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", URL + system + "/oauth.cgi?start=1"],
                                 stdout=subprocess.PIPE)
         if result.returncode == 0 and result.stdout.startswith(b"302 "):
-            check_redirect(result.stdout[4:].decode())
+            check_redirect(result.stdout[4:].decode(), system)
             return
         time.sleep(1)
     raise RuntimeError("HTTPS or OAuth start failed. Do not bypass certificate checks.")
@@ -84,8 +86,8 @@ def browser_check(tunnel, port):
                     browser.terminate()
 
 
-def run(image):
-    if not CHROME.exists() or not sys.stdin.isatty():
+def run(image, interactive=False):
+    if interactive and (not CHROME.exists() or not sys.stdin.isatty()):
         raise RuntimeError("Use Terminal on the Mac with Chrome installed")
     template = 'go-template={{if and (index .data "google-client-id") (index .data "google-client-secret")}}ready{{end}}'
     if r.remote("get", "secret", r.SECRET, "-o", template) != b"ready":
@@ -98,16 +100,25 @@ def run(image):
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         with r.tunnel(port) as tunnel:
-            check_tls(tunnel, port)
-            print("HTTPS OK")
-            browser_check(tunnel, port)
+            for system in SYSTEMS:
+                if system == "_core":
+                    continue
+                check_tls(tunnel, port, system)
+                print(system, "HTTPS and OAuth redirect OK")
+            if interactive:
+                browser_check(tunnel, port)
+            else:
+                print("Preflight only. Google login not tested.")
     finally:
         r.stop()
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--interactive", action="store_true", help="Open Chrome for an authorized login test")
+    args = parser.parse_args()
     try:
-        run((Path(__file__).resolve().parents[1] / "image").read_text().strip())
+        run((Path(__file__).resolve().parents[1] / "image").read_text().strip(), interactive=args.interactive)
     except KeyboardInterrupt:
         sys.exit("Interrupted")
     except RuntimeError as error:
