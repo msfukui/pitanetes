@@ -275,3 +275,30 @@ credentials before sharing logs.
   Back up etcd, PKI, service data and configuration before rebuilding.
   Schedule downtime and check the router reservations and port forwarding
   again before switching traffic.
+
+### Blog at https://msfukui.page/blog/
+
+First publish the blog image with Hugo's base URL set to https://msfukui.page/blog/
+and the generated files under /usr/share/nginx/html/blog. For private GHCR
+access, provision the msfukui-ghcr-secret-token registry Secret in pitanetes-web.
+Run the following from this checkout with kubectl targeting the production
+cluster after production TLS is ready. The staging and production setup steps
+also apply the shared Ingress, so prepare the blog Service before those steps
+on a new cluster.
+
+```sh
+kubectl apply -f manifests/blog/
+kubectl -n pitanetes-web rollout status deployment/msfukui-blog --timeout=180s
+kubectl apply -f manifests/ingress/msfukui.ingress.yml
+curl -fsSI https://msfukui.page/
+curl -fsSIL https://msfukui.page/blog
+curl -fsSI https://msfukui.page/blog/posts/
+curl -fsSI https://msfukui.page/blog/images/msfukui.jpg
+```
+
+After subsequent pushes to latest, restart the pods to pull the new image.
+
+```sh
+kubectl -n pitanetes-web rollout restart deployment/msfukui-blog
+kubectl -n pitanetes-web rollout status deployment/msfukui-blog --timeout=180s
+```

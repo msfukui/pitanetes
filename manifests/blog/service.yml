@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: msfukui-blog-service
+  namespace: pitanetes-web
+spec:
+  selector: {app: msfukui-blog}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -12,6 +12,13 @@ spec:
     - host: msfukui.page
       http:
         paths:
+          - path: /blog
+            pathType: Prefix
+            backend:
+              service:
+                name: msfukui-blog-service
+                port:
+                  number: 80
           - path: /
             pathType: Prefix
             backend:
