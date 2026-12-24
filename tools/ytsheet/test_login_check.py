@@ -22,6 +22,7 @@ class LoginCheckTest(unittest.TestCase):
     @patch("login_check.check_tls", side_effect=RuntimeError("TLS"))
     @patch("login_check.browser_check")
     def test_failed_tls_cleans_up_without_opening_browser(self, browser, tls, api, tty, chrome):
+        api.tunnel.return_value.__enter__.return_value = (MagicMock(), 40000)
         api.remote.return_value = b"ready"
         with self.assertRaisesRegex(RuntimeError, "TLS"):
             check.run("image", interactive=True)
@@ -63,8 +64,9 @@ class LoginCheckTest(unittest.TestCase):
     @patch("login_check.browser_check")
     @patch("login_check.subprocess.run")
     def test_default_checks_all_redirects_without_following_or_opening_chrome(self, curl, browser, api):
+        api.tunnel.return_value.__enter__.return_value = (MagicMock(), 40000)
         api.remote.return_value = b"ready"
-        api.tunnel.return_value.__enter__.return_value.poll.return_value = None
+        api.tunnel.return_value.__enter__.return_value[0].poll.return_value = None
         systems = ["dx3rd", "gs", "sw2.0", "sw2.5", "myth"]
         curl.side_effect = [
             MagicMock(returncode=0, stdout=(

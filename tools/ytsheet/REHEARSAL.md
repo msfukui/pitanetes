@@ -71,6 +71,27 @@ Logout OK と Rehearsal stopped を確認する。操作中に Ctrl+C で中断�
 強制終了等で一時 Pod が残った場合は rehearsal.py stop で削除する。
 この確認では一時ユーザーを作成する。移行元アカウントとの一致はコピー復元後に別途検証する。
 
+### Android の Wi-Fi から空データでログインする場合
+
+信頼できる同一 LAN で、プロキシなしの Android 端末が Wi-Fi のプロキシ自動設定に対応し、
+一時的な変更が許可されている場合のみ使用する。追加で tools に phone_proxy.py を置く。
+framy には python3 と timeout が必要。Mac で次を実行し、Android の Wi-Fi の IPv4 アドレスを入力する。
+
+```sh
+python3 "$HOME/Library/Application Support/pitanetes/ytsheet-rehearsal/tools/login_check.py" --android
+```
+
+1. Android の接続中の Wi-Fi を編集し、プロキシ自動設定に表示された PAC URL を入力して保存する。
+2. Android のシークレットタブで表示された DX3rd の HTTPS URL を開く。Mac に接続確認が出て、
+   空の一覧が表示された場合だけログインする。エラーや証明書警告が出たら中止する。
+3. ログイン後とログアウト後にそれぞれ Mac で Enter を押す。途中でやめる場合は Ctrl+C を押す。
+4. 成否にかかわらずシークレットタブを閉じ、Wi-Fi のプロキシを「なし」に戻して保存する。
+
+framy は最長15分間、指定した送信元 IPv4 アドレスからの PAC 取得と msfukui.page:443 宛ての
+CONNECT だけを受け付ける。PAC は平文 HTTP で取得する。IP 制限は端末の本人確認を保証しない。
+設定中は同じホストの他のパスも一時 Pod に向かうため、他の閲覧は避ける。
+Google への通信は直接行い、証明書の追加や公開 DNS の変更は行わない。
+
 ## 3. 暗号化コピーを一時 Pod に復元
 
 Windows から別経路で受け取った SHA256 と、確認済みのイメージ参照を指定する。

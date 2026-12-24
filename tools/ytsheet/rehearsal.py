@@ -304,7 +304,7 @@ def tunnel(local_port):
         port = forwarding_port(remote_process.stdout)
         mapping = f"127.0.0.1:{local_port}:127.0.0.1:{port}"
         with ssh_process(ssh + ["-NT", "-o", "ExitOnForwardFailure=yes", "-L", mapping, HOST]) as local:
-            yield local
+            yield local, port
 
 
 if __name__ == "__main__":
@@ -329,7 +329,7 @@ if __name__ == "__main__":
         stop()
     elif args.action == "tunnel":
         try:
-            with tunnel(18443) as connection:
+            with tunnel(18443) as (connection, _):
                 sys.exit(connection.wait())
         except KeyboardInterrupt:
             sys.exit("Interrupted")
