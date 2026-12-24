@@ -75,3 +75,14 @@ class RehearsalTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.start(IMAGE, Path(__file__), None, "0" * 64)
         self.assertIn("--dry-run=server", remote.call_args.args)
+
+    @patch("rehearsal.sys.stdin.isatty", return_value=True)
+    @patch("rehearsal.getpass.getpass", return_value=CLIENT)
+    @patch("rehearsal.remote")
+    @patch("builtins.print")
+    def test_comparison_only_reports_match(self, output, remote, prompt, tty):
+        for value, expected in ((CLIENT, "MATCH"), ("other", "MISMATCH")):
+            remote.return_value = base64.b64encode(value.encode())
+            r.compare_client()
+            output.assert_called_with(expected)
+            remote.assert_called_with("get", "secret", r.SECRET, "-o", "jsonpath={.data.google-client-id}")

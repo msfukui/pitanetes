@@ -37,6 +37,15 @@ python3 rehearsal.py register
 設定は5系統の検証用 config.cgi と同じ場所に読み取り専用で投影する。Google OAuth は全系統で共通。
 本番用システム設定の差分確認は別途必要。
 
+### 登録した ID の照合
+
+Google Auth Platform で現在有効なウェブクライアント ID を確認し、
+`python3 rehearsal.py compare-client` の非表示プロンプトにその ID だけを入力する。
+MATCH は入力値との一致を示す。Google 側で有効かどうかとシークレットの正否は別途確認する。
+MISMATCH の場合は担当者と対象プロジェクトとクライアントを照合する。
+rotate はクライアント ID を変更しない。Google の deleted_client エラー時は
+[削除済みクライアントの復元手順](https://support.google.com/cloud/answer/15549257?hl=en)を確認する。
+
 ### コピー取得前のログイン確認
 
 Mac の専用ディレクトリには、確認済みのイメージ参照を digest 付きで image ファイルに保存し、

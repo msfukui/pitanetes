@@ -78,6 +78,20 @@ def credential_payload(client, secret, version=None):
                        "metadata": metadata, "data": data}).encode()
 
 
+def compare_client():
+    if not sys.stdin.isatty():
+        raise ValueError("Use an interactive terminal")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        client = getpass.getpass("Active Google Web client ID (not the secret): ").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client):
+        raise ValueError("Invalid Google Web client ID")
+    stored = remote("get", "secret", SECRET, "-o", "jsonpath={.data.google-client-id}")
+    if not stored:
+        raise RuntimeError("Client ID missing")
+    print("MATCH" if stored == base64.b64encode(client.encode()) else "MISMATCH")
+
+
 def register(rotate):
     if not sys.stdin.isatty():
         raise ValueError("Use an interactive terminal")
@@ -237,7 +251,7 @@ def tunnel_command():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("register", "rotate", "tunnel", "verify", "stop"):
+    for name in ("register", "rotate", "compare-client", "tunnel", "verify", "stop"):
         commands.add_parser(name)
     prepare = commands.add_parser("start")
     prepare.add_argument("--image", required=True)
@@ -247,6 +261,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.action == "start":
         start(args.image, args.archive, args.identity, args.sha256)
+    elif args.action == "compare-client":
+        compare_client()
     elif args.action == "verify":
         remote("exec", NAME, "-c", "web", "--", "sh", "-ec", VERIFY)
         print("Existing session found. User inventory unchanged.")
