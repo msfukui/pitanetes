@@ -1,8 +1,10 @@
+import select
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import rehearsal as r
 
@@ -28,15 +30,29 @@ def session():
     return r.remote("exec", r.NAME, "-c", "web", "--", "sh", "-ec", SESSION).decode()
 
 
+def check_redirect(location):
+    target = urlsplit(location)
+    params = parse_qs(target.query)
+    if (target.scheme, target.netloc, target.path) != ("https", "accounts.google.com", "/o/oauth2/v2/auth"):
+        raise RuntimeError("Unexpected Google authorization endpoint")
+    if params.get("redirect_uri") != [URL + "dx3rd/oauth.cgi"]:
+        raise RuntimeError("Unexpected callback URI")
+    if not params.get("client_id") or "client_secret" in params or not params.get("state"):
+        raise RuntimeError("Invalid authorization parameters")
+
+
 def check_tls(tunnel):
+    if not select.select([tunnel.stdout], [], [], 30)[0] or not tunnel.stdout.readline().startswith(b"Forwarding from "):
+        raise RuntimeError("Port forwarding did not start")
     for _ in range(20):
         if tunnel.poll() is not None:
             raise RuntimeError("SSH tunnel closed")
         result = subprocess.run(["curl", "--noproxy", "*", "--max-time", "4", "-s",
                                  "--connect-to", "msfukui.page:443:127.0.0.1:18443",
-                                 "-o", "/dev/null", "-w", "%{http_code}", URL + "dx3rd/oauth.cgi?start=1"],
+                                 "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", URL + "dx3rd/oauth.cgi?start=1"],
                                 stdout=subprocess.PIPE)
-        if result.returncode == 0 and result.stdout == b"302":
+        if result.returncode == 0 and result.stdout.startswith(b"302 "):
+            check_redirect(result.stdout[4:].decode())
             return
         time.sleep(1)
     raise RuntimeError("HTTPS or OAuth start failed. Do not bypass certificate checks.")
@@ -80,7 +96,7 @@ def run(image):
     manifest = r.preflight(image)
     r.launch(manifest, {"_core/users.cgi": b""})
     try:
-        with subprocess.Popen(r.tunnel_command(), stdout=subprocess.DEVNULL) as tunnel:
+        with subprocess.Popen(r.tunnel_command(), stdout=subprocess.PIPE) as tunnel:
             try:
                 check_tls(tunnel)
                 print("HTTPS OK")

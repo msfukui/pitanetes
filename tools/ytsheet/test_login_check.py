@@ -48,3 +48,12 @@ class LoginCheckTest(unittest.TestCase):
         self.assertEqual(session.call_count, 2)
         self.assertIn("--user-data-dir=isolated", process.call_args.args[0])
         browser.terminate.assert_called_once()
+
+    def test_redirect_validation_never_echoes_query(self):
+        url = ("https://accounts.google.com/o/oauth2/v2/auth?client_id=example&state=private"
+               "&redirect_uri=https%3A%2F%2Fmsfukui.page%2Fytsheet2%2Fdx3rd%2Foauth.cgi")
+        check.check_redirect(url)
+        for bad in (url.replace("dx3rd", "myth"), url + "&client_secret=value", url.replace("https:", "http:")):
+            with self.assertRaises(RuntimeError) as err:
+                check.check_redirect(bad)
+            self.assertNotIn("private", str(err.exception))
