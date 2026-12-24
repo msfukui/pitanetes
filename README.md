@@ -17,6 +17,18 @@ Resolving dependencies...
 Bundled gems are installed into `./vendor/bundle`
 ```
 
+### Update GitHub Actions
+
+Install the GitHub CLI extension once with `gh extension install github/gh-actions-lock`.
+Update the release tags in `.github/workflows/ci.yml`, then regenerate and verify the lock file.
+
+```sh
+gh actions-lock
+gh actions-lock --no-fix
+```
+
+Review the resolved commits in `.github/workflows/actions.lock` and commit both files together.
+
 ## Prepare a node (M2)
 
 Write Ubuntu Server 26.04 LTS (64-bit) to each SD card. Configure wired
