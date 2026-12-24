@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+control=ubuntu@192.168.10.191
+worker=ubuntu@192.168.10.193
+image=${1:?Specify the immutable GHCR reference}
+pull=${2:-ytsheet-pull}
+case "$pull" in
+    ytsheet-pull|msfukui-ghcr-secret-token) ;;
+    *) echo "Unsupported pull Secret" >&2; exit 1 ;;
+esac
+manifest=$(./render "$image" | sed "s/name: ytsheet-pull$/name: $pull/")
+ssh "$control" sh -s -- "$pull" <<'CHECK'
+set -eu
+test "$(hostname -s)" = framy
+kubectl get node framy painty
+kubectl wait --for=condition=Ready node/painty --timeout=15s
+type=$(kubectl -n pitanetes-web get secret "$1" -o jsonpath='{.type}')
+test "$type" = kubernetes.io/dockerconfigjson
+for kind in deployment service pvc secret pv; do
+    existing=$(kubectl -n pitanetes-web get "$kind" ytsheet-preview --ignore-not-found -o name)
+    if [ -n "$existing" ]; then
+        echo "Already present: $existing" >&2
+        exit 1
+    fi
+done
+CHECK
+ssh "$control" 'kubectl create --dry-run=server -f -' < storage.yml
+printf '%s\n' "$manifest" | ssh "$control" 'kubectl create --dry-run=server -f -'
+ssh -t "$worker" 'set -e
+test "$(hostname -s)" = painty
+base=/var/lib/ytsheet-preview
+sudo mkdir -m 0755 "$base"
+for dir in _core dx3rd gs sw2.0 sw2.5 myth; do
+    sudo -n install -d -m 0700 -o 33 -g 33 "$base/$dir"
+done'
+ssh "$control" "kubectl -n pitanetes-web create secret generic ytsheet-preview \
+    --from-literal='dx3rd.cgi=package set; 1;' --from-literal='gs.cgi=package set; 1;' \
+    --from-literal='myth.cgi=package set; 1;' --from-literal='sw2.0.cgi=package set; 1;' \
+    --from-literal='sw2.5.cgi=package set; 1;'"
+ssh "$control" 'kubectl create -f -' < storage.yml
+printf '%s\n' "$manifest" | ssh "$control" 'kubectl create -f -'
+ssh "$control" 'sh -s' < check-preview

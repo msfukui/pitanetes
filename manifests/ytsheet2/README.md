@@ -36,3 +36,35 @@ Check /ytsheet2/ on localhost port 18080 on framy. Save a sample sheet,
 restart deployment/ytsheet-preview, reconnect port-forward and verify the
 same sheet can be edited. To suspend the preview, scale the Deployment
 to zero. Keep the claim and volume until recovery has been tested.
+
+## First deployment from the Mac
+
+As an alternative to the manual steps above, run this once from the repository root.
+Use the full private image reference from the release record, including the digest.
+
+```sh
+manifests/ytsheet2/preview-from-mac "$IMAGE" msfukui-ghcr-secret-token
+```
+
+The second argument names an existing registry Secret. Omit it to use
+ytsheet-pull. The command uses the lab SSH addresses for framy and painty,
+checks the target resources are absent, and requests server dry runs before
+creating the data directories on painty. Enter the worker sudo password
+at the terminal. No credentials are copied from the Mac.
+
+This creates a preview Secret, PV, PVC, Deployment and ClusterIP Service.
+The check saves five disposable sheets, restarts only the preview Deployment,
+checks that the Pod UID changed and reads the saved sheets by ID.
+It leaves the preview running without an Ingress. A failure may leave
+resources on the cluster. Inspect the state before continuing.
+
+```sh
+ssh ubuntu@192.168.10.191 'kubectl -n pitanetes-web get pod,pvc,svc -l app=ytsheet-preview; kubectl -n pitanetes-web get pvc ytsheet-preview; kubectl -n pitanetes-web describe pod -l app=ytsheet-preview'
+```
+
+After a successful deployment, rerun just the persistence check from the Mac
+with the command below. Each run creates another five test sheets.
+
+```sh
+ssh ubuntu@192.168.10.191 'sh -s' < manifests/ytsheet2/check-preview
+```

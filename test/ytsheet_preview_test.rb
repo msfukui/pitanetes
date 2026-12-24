@@ -22,6 +22,19 @@ class YtsheetPreviewTest < Test::Unit::TestCase
     assert_equal(%w[_core dx3rd gs sw2.0 sw2.5 myth], mounts.map { |m| m['subPath'] })
   end
 
+  def test_preview_helpers_parse
+    { 'bash' => 'preview-from-mac', 'sh' => 'check-preview' }.each do |shell, file|
+      assert(system(shell, '-n', "manifests/ytsheet2/#{file}"))
+    end
+  end
+
+  def test_setup_stops_before_ssh_for_an_invalid_secret
+    image = "ghcr.io/example/cgi@sha256:#{'b' * 64}"
+    output, status = Open3.capture2e('manifests/ytsheet2/preview-from-mac', image, 'other')
+    assert_false(status.success?)
+    assert_match(/Unsupported pull Secret/, output)
+  end
+
   def test_preview_rejects_mutable_tag
     output, status = Open3.capture2e('manifests/ytsheet2/render', 'ghcr.io/example/cgi:latest')
     assert_false(status.success?)

@@ -1,0 +1,74 @@
+#!/bin/sh
+set -eu
+ns=pitanetes-web
+name=ytsheet-preview
+systems='dx3rd gs sw2.0 sw2.5 myth'
+tmp=$(mktemp)
+forward=$(mktemp)
+ids=$(mktemp)
+pid=
+disconnect() {
+    if [ -n "$pid" ]; then
+        kill "$pid" 2>/dev/null || :
+        wait "$pid" || :
+        pid=
+    fi
+}
+cleanup() {
+    disconnect
+    rm -f "$tmp" "$ids" "$forward"
+}
+trap cleanup EXIT
+connect() {
+    kubectl -n "$ns" rollout status deployment/"$name" --timeout=180s
+    kubectl -n "$ns" port-forward --address 127.0.0.1 service/"$name" :80 > "$forward" 2>&1 &
+    pid=$!
+    for _ in $(seq 1 30); do
+        port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$forward")
+        if [ -n "$port" ] && kill -0 "$pid"; then
+            base="http://127.0.0.1:$port/ytsheet2"
+            return
+        fi
+        sleep 1
+    done
+    cat "$forward" >&2
+    exit 1
+}
+request() {
+    curl --noproxy '*' --max-time 15 -fsS -o "$tmp" "$@"
+}
+kubectl get node framy painty -o name
+test "$(kubectl -n "$ns" get service "$name" -o jsonpath='{.spec.type}')" = ClusterIP
+test "$(kubectl -n "$ns" get deploy "$name" -o jsonpath='{.spec.template.spec.volumes[?(@.name=="data")].persistentVolumeClaim.claimName}')" = "$name"
+connect
+pod_id() {
+    kubectl -n "$ns" get pod -l app="$name" -o jsonpath='{.items[0].metadata.uid}'
+}
+before=$(pod_id)
+label="Preview$(date +%s)"
+request "$base/"
+for system in $systems; do
+    grep -Fq "href=\"$system/\"" "$tmp"
+done
+for system in $systems; do
+    url="$base/$system/"
+    request "$url?mode=blanksheet"
+    token=$(sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' "$tmp")
+    test -n "$token"
+    request "$url" -F mode=make -F "_token=$token" -F ver=2.00.009 \
+        -F "characterName=$label" -F playerName=Preview -F protect=none
+    request "$url"
+    id=$(sed -n "s/.*href=\".\\/?id=\\([A-Za-z0-9]*\\)\">$label.*/\\1/p" "$tmp")
+    test -n "$id"
+    echo "$system $id" >> "$ids"
+    echo "$system saved"
+done
+disconnect
+kubectl -n "$ns" rollout restart deployment/"$name"
+connect
+test "$before" != "$(pod_id)"
+while read -r system id; do
+    request "$base/$system/?id=$id"
+    grep -Fq "$label" "$tmp"
+    echo "$system persisted"
+done < "$ids"
