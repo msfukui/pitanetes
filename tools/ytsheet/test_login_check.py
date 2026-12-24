@@ -1,3 +1,5 @@
+import io
+from contextlib import redirect_stdout
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -39,7 +41,10 @@ class LoginCheckTest(unittest.TestCase):
         browser.poll.return_value = None
         tunnel = MagicMock()
         tunnel.poll.return_value = None
-        check.browser_check(tunnel)
+        with redirect_stdout(io.StringIO()) as output:
+            check.browser_check(tunnel)
+        self.assertIn("Google login OK", output.getvalue())
+        self.assertIn("Logout OK", output.getvalue())
         self.assertEqual(session.call_count, 2)
         self.assertIn("--user-data-dir=isolated", process.call_args.args[0])
         browser.terminate.assert_called_once()
