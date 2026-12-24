@@ -1,0 +1,77 @@
+import base64
+import io
+import json
+import subprocess
+import tarfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import rehearsal as r
+
+IMAGE = "ghcr.io/example/cgi@sha256:" + "a" * 64
+CLIENT = "test-client.apps.googleusercontent.com"
+
+
+class RehearsalTest(unittest.TestCase):
+    def test_secret_matches_cgi_settings(self):
+        secret = json.loads(r.credential_payload(CLIENT, "new-secret"))
+        self.assertEqual({"name": "ytsheet-google-oauth", "namespace": "pitanetes-web"}, secret["metadata"])
+        self.assertEqual({"google-client-id": CLIENT, "google-client-secret": "new-secret"},
+                         {k: base64.b64decode(v).decode() for k, v in secret["data"].items()})
+
+    def test_rotation_checks_client_and_only_replaces_secret(self):
+        ops = json.loads(r.credential_payload(CLIENT, "new-secret", "123"))
+        self.assertEqual([("test", "/metadata/resourceVersion"), ("test", "/data/google-client-id"),
+                          ("replace", "/data/google-client-secret")], [(o["op"], o["path"]) for o in ops])
+
+    def test_bad_credentials_fail_before_write(self):
+        for client, secret in (("unknown", "secret"), (CLIENT, ""), (CLIENT, "invalid\nvalue")):
+            with self.assertRaises(ValueError):
+                r.credential_payload(client, secret)
+
+    @patch("rehearsal.sys.stdin.isatty", return_value=True)
+    @patch("rehearsal.getpass.getpass", side_effect=[CLIENT, "test-value"])
+    @patch("rehearsal.subprocess.run")
+    def test_input_is_not_in_argv_or_errors(self, run, prompt, tty):
+        run.side_effect = [subprocess.CompletedProcess([], 0, b"") for _ in range(3)] + [
+            subprocess.CompletedProcess([], 1, b"test-value")]
+        with self.assertRaises(RuntimeError) as error:
+            r.register(False)
+        self.assertNotIn("test-value", str(error.exception))
+        self.assertEqual(4, run.call_count)
+        for call in run.call_args_list[2:]:
+            self.assertNotIn(CLIENT, str(call.args))
+            self.assertNotIn("test-value", str(call.args))
+            self.assertNotIn("apply", str(call.args))
+            self.assertEqual(subprocess.DEVNULL, call.kwargs["stderr"])
+            self.assertEqual("Secret", json.loads(call.kwargs["input"])["kind"])
+
+    def test_no_public_route_or_persistent_data(self):
+        spec = r.pod(IMAGE)["spec"]
+        self.assertFalse(spec["automountServiceAccountToken"])
+        self.assertNotIn("hostNetwork", spec)
+        web, tls = spec["containers"]
+        self.assertIn("127.0.0.1:8080", web["command"][2])
+        self.assertIn("127.0.0.1:8443", tls["command"][2])
+        self.assertNotIn("certificate", [v["name"] for v in web["volumeMounts"]])
+        self.assertNotIn("settings", [v["name"] for v in tls["volumeMounts"]])
+        for v in spec["volumes"]:
+            self.assertNotIn("persistentVolumeClaim", v)
+            if "emptyDir" in v:
+                self.assertEqual("Memory", v["emptyDir"]["medium"])
+        self.assertEqual(set(r.SYSTEMS), {v["subPath"] for v in web["volumeMounts"] if v["name"] == "data"})
+        with self.assertRaises(ValueError):
+            r.pod("ghcr.io/example/cgi:latest")
+
+    def test_in_memory_upload_layout(self):
+        data = r.pack({"_core/users.cgi": b"example", "myth/chara/日本語.zip": b"sheet"})
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            self.assertEqual(["_core/data/users.cgi", "myth/data/chara/日本語.zip", "_core/data/.rehearsal-checks"], tar.getnames())
+            self.assertTrue(all(f.isfile() and f.mode == 0o600 for f in tar))
+
+    @patch("rehearsal.remote", return_value=IMAGE.encode())
+    def test_wrong_checksum_never_creates_pod(self, remote):
+        with self.assertRaises(ValueError):
+            r.start(IMAGE, Path(__file__), None, "0" * 64)
+        self.assertIn("--dry-run=server", remote.call_args.args)

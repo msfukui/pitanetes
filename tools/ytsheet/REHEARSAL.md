@@ -1,0 +1,89 @@
+# Mac からの移行リハーサル
+
+以下は tools/ytsheet ディレクトリを起点に実行する。公開中のサービスと匿名検証用 Deployment は変更しない。
+Google の同じウェブクライアントに移行用シークレットを追加する。旧環境で有効な値は維持し、失効済みで不要な値だけを整理する。
+登録済みの新旧リダイレクト URI は切り戻し期間の終了まで保持する。
+
+## 1. Windows へ渡すもの
+
+Git 管理外に所有者専用の作業ディレクトリを用意する。初回のみ age 1.4 以上で鍵を作成する。
+既に鍵を作成済みの Mac では再生成しない。
+
+```sh
+umask 077
+work="$HOME/Library/Application Support/pitanetes/ytsheet-rehearsal"
+mkdir -p "$work"
+export PATH="$work:$PATH"
+age-keygen -o "$work/identity.txt"
+age-keygen -y -o "$work/recipient.txt" "$work/identity.txt"
+```
+
+配布するのは WINDOWS.md、backup-windows.ps1、transfer.py、recipient.txt だけ。
+復号鍵 identity.txt は Mac から出さない。Windows 側の手順は [WINDOWS.md](WINDOWS.md) にまとめた。
+
+## 2. Secret の登録
+
+pitanetes-web の Secret と Pod 作成権限、etcd の保存時暗号化、監査ログに Secret 本文を記録しない設定を管理者と確認する。
+テスト対象は SSH 接続先の framy だけ。Mac の既定 kubeconfig は使わない。SSH のホスト鍵は事前に照合する。
+初回は下記を実行し、同じクライアントの ID と移行先専用の新しいシークレットを端末の非表示プロンプトで入力する。
+
+```sh
+python3 rehearsal.py register
+```
+
+既存の Secret を更新する場合だけ、一時 Pod の削除後に `python3 rehearsal.py rotate` を使う。
+登録済み ID が異なる場合や途中で Secret が更新された場合は失敗する。旧クライアントの値を上書きしない。
+アプリの読取先は /etc/ytsheet/google-client-id と /etc/ytsheet/google-client-secret。
+設定は5系統の検証用 config.cgi と同じ場所に読み取り専用で投影する。Google OAuth は全系統で共通。
+本番用システム設定の差分確認は別途必要。
+
+## 3. 暗号化コピーを一時 Pod に復元
+
+Windows から別経路で受け取った SHA256 と、確認済みのイメージ参照を指定する。
+イメージは検証済み Deployment と同じ digest に限る。Mac 上で復号し SSH の標準入力から転送する。
+平文を保存先ファイルに書き出さない。転送先で全ファイルの内容を照合した後にだけ CGI を起動する。
+
+```sh
+work="$HOME/Library/Application Support/pitanetes/ytsheet-rehearsal"
+export PATH="$work:$PATH"
+python3 rehearsal.py start --image "$IMAGE" --identity "$work/identity.txt" \
+  --archive "$work/rehearsal-01.age" --sha256 "$SHA256"
+python3 rehearsal.py tunnel
+```
+
+初回起動に失敗したら Secret の存在とキー名、イメージ取得、ノード容量を確認する。
+一時 Pod は Service と Ingress を持たず、Apache と TLS 用 Traefik は Pod のループバックでだけ待ち受ける。
+既存の TLS 証明書は Traefik コンテナのみがマウントする。6つのデータ領域はメモリ上に置く。
+Pod の実行時間は最長1時間。失敗後や時間切れの場合も最後に stop で削除する。
+
+## 4. 検証と終了
+
+トンネルの端末を開いたまま、別の Mac 端末で TLS 証明書と経路を確認する。証明書エラーは無視しない。
+
+```sh
+curl --noproxy '*' --connect-to msfukui.page:443:127.0.0.1:18443 -fsS https://msfukui.page/ytsheet2/ -o /dev/null
+profile=$(mktemp -d)
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  --user-data-dir="$profile" --no-first-run --disable-quic \
+  --host-resolver-rules="MAP msfukui.page:443 127.0.0.1:18443" \
+  https://msfukui.page/ytsheet2/
+```
+
+専用ブラウザで接続先が 127.0.0.1:18443 と確認できる場合だけログインする。
+既存シート所有者が操作し、ブラウザの同期やパスワード保存を有効にしない。
+5系統での Google ログイン後、ログアウトする前に別の端末で `python3 rehearsal.py verify` を実行する。
+既存アカウントのセッションがあり、ユーザー台帳が移行時から変化していないことを確認する。
+本人のシートと画像を開き、コピーだけを再編集する。ログアウト後は権限がなくなること、
+他ユーザーの非公開シートにアクセスできないこと、旧環境でもログインできることを確認する。
+差異があれば自動でユーザーを統合せず中断する。所要時間と結果のみを記録する。
+
+ブラウザを閉じ、専用の一時プロファイルを削除してからトンネルを Ctrl+C で止める。
+
+```sh
+python3 rehearsal.py stop
+```
+
+stop はリハーサル専用 Pod を削除する。Google 用 Secret と旧環境は維持する。
+本番切り替えは別作業とし、最終コピー取得後は旧環境への書き込みを止めたまま確認する。
+切り替え後の更新がある場合は両系の差分を保全してから戻す。切り戻し期間終了後にだけ
+Windows 側のシークレットと旧 URI を無効化・整理し、移行先でのログインを再確認する。

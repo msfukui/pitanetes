@@ -70,3 +70,5 @@ $recipient = Read-Host 'Mac age public key'
 
 リンク、ジャンクション、再解析ポイントがある場合は取得を中断する。
 認証情報やシステム設定はこのアーカイブには追加しない。
+
+[Windows 担当者向け手順](WINDOWS.md) と [Mac からの認証・移行リハーサル](REHEARSAL.md) を参照。
