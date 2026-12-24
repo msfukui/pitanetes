@@ -86,3 +86,28 @@ class RehearsalTest(unittest.TestCase):
             r.compare_client()
             output.assert_called_with(expected)
             remote.assert_called_with("get", "secret", r.SECRET, "-o", "jsonpath={.data.google-client-id}")
+
+    def test_id_correction_can_keep_secret(self):
+        ops = json.loads(r.credential_payload(CLIENT, "", "42", correct=True))
+        self.assertEqual([("test", "/metadata/resourceVersion"), ("replace", "/data/google-client-id")],
+                         [(op["op"], op["path"]) for op in ops])
+        with self.assertRaises(ValueError):
+            r.credential_payload(CLIENT, "", "42")
+        with self.assertRaises(ValueError):
+            r.credential_payload(CLIENT, "new-secret", correct=True)
+
+    @patch("rehearsal.sys.stdin.isatty", return_value=True)
+    @patch("rehearsal.getpass.getpass", side_effect=[CLIENT, "replacement"])
+    @patch("rehearsal.remote", side_effect=[b"", b"42", b"", b"", base64.b64encode(CLIENT.encode())])
+    @patch("builtins.print")
+    def test_client_and_secret_change_in_one_patch(self, output, remote, prompt, tty):
+        r.register(True, correct=True)
+        dry, write = remote.call_args_list[2:4]
+        self.assertIn("--dry-run=server", dry.args)
+        self.assertEqual(dry.kwargs, write.kwargs)
+        self.assertEqual(write.args[0], "patch")
+        ops = json.loads(write.kwargs["data"])
+        self.assertEqual(["test", "replace", "replace"], [op["op"] for op in ops])
+        self.assertEqual(base64.b64decode(ops[2]["value"]), b"replacement")
+        self.assertNotIn("replacement", str(write.args))
+        output.assert_any_call("Client ID MATCH")

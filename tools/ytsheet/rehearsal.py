@@ -60,20 +60,25 @@ def remote(*args, data=None):
     return result.stdout.strip()
 
 
-def credential_payload(client, secret, version=None):
+def credential_payload(client, secret, version=None, *, correct=False):
     if not re.fullmatch(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client):
         raise ValueError("Invalid Google Web client ID")
-    if not secret or not secret.isascii() or not secret.isprintable() or " " in secret:
+    if correct and not version:
+        raise ValueError("Correction requires an existing Secret")
+    if (not secret and not correct) or not secret.isascii() or not secret.isprintable() or " " in secret:
         raise ValueError("Invalid client secret")
     metadata = {"name": SECRET, "namespace": NS}
     values = {"google-client-id": client, "google-client-secret": secret}
     data = {k: base64.b64encode(v.encode()).decode() for k, v in values.items()}
     if version:
-        return json.dumps([
+        ops = [
             {"op": "test", "path": "/metadata/resourceVersion", "value": version},
-            {"op": "test", "path": "/data/google-client-id", "value": data["google-client-id"]},
-            {"op": "replace", "path": "/data/google-client-secret", "value": data["google-client-secret"]},
-        ]).encode()
+            {"op": "replace" if correct else "test", "path": "/data/google-client-id",
+             "value": data["google-client-id"]},
+        ]
+        if secret:
+            ops.append({"op": "replace", "path": "/data/google-client-secret", "value": data["google-client-secret"]})
+        return json.dumps(ops).encode()
     return json.dumps({"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
                        "metadata": metadata, "data": data}).encode()
 
@@ -92,24 +97,33 @@ def compare_client():
     print("MATCH" if stored == base64.b64encode(client.encode()) else "MISMATCH")
 
 
-def register(rotate):
+def register(update, *, correct=False):
     if not sys.stdin.isatty():
         raise ValueError("Use an interactive terminal")
     if remote("get", "pod", NAME, "--ignore-not-found", "-o", "name"):
         raise ValueError("Stop the rehearsal before changing credentials")
     version = remote("get", "secret", SECRET, "--ignore-not-found", "-o",
                      "jsonpath={.metadata.resourceVersion}").decode()
-    if rotate != bool(version):
+    if update != bool(version):
         raise ValueError("Use register for first setup or rotate for an existing Secret")
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        client = getpass.getpass("Existing Google client ID: ")
-        secret = getpass.getpass("New migration secret: ")
-    payload = credential_payload(client, secret, version)
-    args = (["patch", "secret", SECRET, "--type=json", "--patch-file=/dev/stdin"] if rotate
+        if correct:
+            client = getpass.getpass("Correct Google Web client ID: ").strip()
+            secret = getpass.getpass("Matching migration secret (Enter to keep existing): ")
+        else:
+            client = getpass.getpass("Existing Google client ID: ")
+            secret = getpass.getpass("New migration secret: ")
+    payload = credential_payload(client, secret, version, correct=correct)
+    args = (["patch", "secret", SECRET, "--type=json", "--patch-file=/dev/stdin"] if update
             else ["create", "-f", "-"])
     remote(*args, "--dry-run=server", "-o", "name", data=payload)
     remote(*args, "-o", "name", data=payload)
+    if correct:
+        stored = remote("get", "secret", SECRET, "-o", "jsonpath={.data.google-client-id}")
+        if stored != base64.b64encode(client.encode()):
+            raise RuntimeError("Stored ID does not match the requested client")
+        print("Client ID MATCH")
     print(f"{NS}/{SECRET} updated")
 
 
@@ -251,7 +265,7 @@ def tunnel_command():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
-    for name in ("register", "rotate", "compare-client", "tunnel", "verify", "stop"):
+    for name in ("register", "rotate", "correct-client", "compare-client", "tunnel", "verify", "stop"):
         commands.add_parser(name)
     prepare = commands.add_parser("start")
     prepare.add_argument("--image", required=True)
@@ -271,4 +285,4 @@ if __name__ == "__main__":
     elif args.action == "tunnel":
         subprocess.run(tunnel_command(), check=True)
     else:
-        register(args.action == "rotate")
+        register(args.action != "register", correct=args.action == "correct-client")

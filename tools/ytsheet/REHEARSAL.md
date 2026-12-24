@@ -37,6 +37,13 @@ python3 rehearsal.py register
 設定は5系統の検証用 config.cgi と同じ場所に読み取り専用で投影する。Google OAuth は全系統で共通。
 本番用システム設定の差分確認は別途必要。
 
+### 誤登録したクライアント ID の訂正
+
+一時 Pod の終了後に `python3 rehearsal.py correct-client` を実行する。
+正しいウェブクライアント ID を入力し、その ID に対して発行した移行先用シークレットを入力する。
+保存済みのシークレットが正しい ID 用だと確認できている場合だけ、2番目の入力を空にして Enter で維持できる。
+Client ID MATCH は保存後の ID の読み戻し結果。実認証は login_check.py で確認する。
+
 ### 登録した ID の照合
 
 Google Auth Platform で現在有効なウェブクライアント ID を確認し、
