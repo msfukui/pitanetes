@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ytsheet-preview
+spec:
+  capacity: {storage: 2Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: {namespace: pitanetes-web, name: ytsheet-preview}
+  local:
+    path: /var/lib/ytsheet-preview
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: [painty]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: pitanetes-web
+  name: ytsheet-preview
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: ytsheet-preview
+  resources:
+    requests: {storage: 2Gi}
