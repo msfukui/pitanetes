@@ -29,6 +29,33 @@ class EdgeTest < Test::Unit::TestCase
     assert_raise(RuntimeError) { Edge.pool_options(@node) }
   end
 
+  def test_blog_and_root_route_to_separate_services
+    ingress = YAML.safe_load(Edge.render('manifests/ingress/msfukui.ingress.yml'))
+    service = YAML.safe_load(Edge.render('manifests/blog/service.yml'))
+    deployment = YAML.safe_load(Edge.render('manifests/blog/deployment.yml'))
+    [ingress, service, deployment].each do |resource|
+      assert_equal('pitanetes-web', resource.dig('metadata', 'namespace'))
+    end
+    rule = ingress.dig('spec', 'rules', 0)
+    assert_equal('msfukui.page', rule['host'])
+    paths = rule.dig('http', 'paths').to_h { |route| [route['path'], route] }
+    assert_equal('msfukui-page-service', paths.dig('/', 'backend', 'service', 'name'))
+    assert_equal('Prefix', paths.dig('/blog', 'pathType'))
+    backend = paths.dig('/blog', 'backend', 'service')
+    assert_equal(service.dig('metadata', 'name'), backend['name'])
+    port = service.dig('spec', 'ports', 0)
+    assert_equal(port['port'], backend.dig('port', 'number'))
+    pod = deployment.dig('spec', 'template')
+    assert_equal(service.dig('spec', 'selector'), pod.dig('metadata', 'labels'))
+    container = pod.dig('spec', 'containers', 0)
+    assert_equal('ghcr.io/msfukui/msfukui.page:latest', container['image'])
+    assert_equal(port['targetPort'], container.dig('ports', 0, 'name'))
+    assert_equal(8080, container.dig('ports', 0, 'containerPort'))
+    %w[readinessProbe livenessProbe].each do |probe|
+      assert_equal('/blog/', container.dig(probe, 'httpGet', 'path'))
+    end
+  end
+
   def test_certificate_and_ingress_use_the_same_stage_specific_secret
     secrets = %w[staging production].map do |stage|
       script = Edge.certificate(stage)

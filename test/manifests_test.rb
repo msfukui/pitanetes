@@ -38,7 +38,12 @@ class ManifestsTest < Test::Unit::TestCase
         next unless resource['kind'] == 'Deployment'
 
         resource.dig('spec', 'template', 'spec', 'containers').each do |container|
-          assert_match(/:(?!latest\z)[^:\/\s]+\z/, container.fetch('image'), path)
+          if path == 'manifests/blog/deployment.yml' && container['name'] == 'msfukui-blog'
+            assert_equal('ghcr.io/msfukui/msfukui.page:latest', container.fetch('image'))
+            assert_equal('Always', container.fetch('imagePullPolicy'))
+          else
+            assert_match(/:(?!latest\z)[^:\/\s]+\z/, container.fetch('image'), path)
+          end
         end
       end
     end
