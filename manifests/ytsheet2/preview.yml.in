@@ -48,6 +48,7 @@ spec:
             - {name: data, subPath: gs, mountPath: /srv/ytsheet2/gs/data}
             - {name: data, subPath: sw2.0, mountPath: /srv/ytsheet2/sw2.0/data}
             - {name: data, subPath: sw2.5, mountPath: /srv/ytsheet2/sw2.5/data}
+            - {name: data, subPath: myth, mountPath: /srv/ytsheet2/myth/data}
       volumes:
         - name: config
           secret: {secretName: ytsheet-preview}

@@ -4,12 +4,12 @@ Use synthetic data only. The worker root filesystem is shared with the OS.
 The 2Gi local PV declaration does not enforce a disk quota. The volume is
 unavailable if painty fails. Do not reuse this path for production.
 
-On painty, confirm the path is unused. Prepare the five data directories
+On painty, confirm the path is unused. Prepare the six data directories
 once before mounting the volume.
 
 ```sh
 sudo mkdir /var/lib/ytsheet-preview &&
-sudo install -d -m 0700 -o 33 -g 33 /var/lib/ytsheet-preview/{_core,dx3rd,gs,sw2.0,sw2.5}
+sudo install -d -m 0700 -o 33 -g 33 /var/lib/ytsheet-preview/{_core,dx3rd,gs,sw2.0,sw2.5,myth}
 ```
 
 On framy, use the local cluster context from the repository root. Confirm
@@ -22,6 +22,7 @@ must stay off the shared Ingress. Other cluster workloads can reach it.
 kubectl get nodes -L kubernetes.io/hostname
 kubectl -n pitanetes-web create secret generic ytsheet-preview \
   --from-literal='dx3rd.cgi=package set; 1;' --from-literal='gs.cgi=package set; 1;' \
+  --from-literal='myth.cgi=package set; 1;' \
   --from-literal='sw2.0.cgi=package set; 1;' --from-literal='sw2.5.cgi=package set; 1;'
 kubectl apply -f manifests/ytsheet2/storage.yml
 kubectl -n pitanetes-web get pvc ytsheet-preview

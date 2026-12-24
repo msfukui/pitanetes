@@ -19,7 +19,7 @@ class YtsheetPreviewTest < Test::Unit::TestCase
     web = deployment.dig('template', 'spec', 'containers', 0)
     assert_equal(image, web['image'])
     mounts = web['volumeMounts'].select { |m| m['name'] == 'data' }
-    assert_equal(%w[_core dx3rd gs sw2.0 sw2.5], mounts.map { |m| m['subPath'] })
+    assert_equal(%w[_core dx3rd gs sw2.0 sw2.5 myth], mounts.map { |m| m['subPath'] })
   end
 
   def test_preview_rejects_mutable_tag
