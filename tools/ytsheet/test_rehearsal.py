@@ -5,7 +5,7 @@ import subprocess
 import tarfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import rehearsal as r
 
@@ -111,3 +111,28 @@ class RehearsalTest(unittest.TestCase):
         self.assertEqual(base64.b64decode(ops[2]["value"]), b"replacement")
         self.assertNotIn("replacement", str(write.args))
         output.assert_any_call("Client ID MATCH")
+
+
+class TunnelTest(unittest.TestCase):
+    @patch("rehearsal.subprocess.Popen")
+    def test_interrupt_stops_both_connections(self, popen):
+        remote, local = MagicMock(), MagicMock()
+        for process in (remote, local):
+            process.__enter__.return_value = process
+            process.poll.return_value = None
+        remote.stdout = io.BytesIO(b"banner\r\nForwarding from 127.0.0.1:49152 -> 8443\r\n")
+        popen.side_effect = [remote, local]
+        with self.assertRaises(KeyboardInterrupt):
+            with r.tunnel(50000):
+                raise KeyboardInterrupt
+        command = popen.call_args_list[0].args[0]
+        self.assertIn("-tt", command)
+        self.assertTrue(command[-1].endswith("pod/ytsheet-rehearsal :8443"))
+        self.assertIn("127.0.0.1:50000:127.0.0.1:49152", popen.call_args.args[0])
+        for process in (remote, local):
+            process.terminate.assert_called_once()
+
+    def test_rejects_unexpected_forwarding_destination(self):
+        for line in (b"", b"0.0.0.0:443 -> 8443", b"127.0.0.1:65536 -> 8443", b"127.0.0.1:8000 -> 80"):
+            with self.assertRaises(RuntimeError):
+                r.forwarding_port(io.BytesIO(b"Forwarding from " + line))

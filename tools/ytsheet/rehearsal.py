@@ -4,12 +4,15 @@ import getpass
 import hashlib
 import io
 import json
+import queue
 import re
 import shlex
 import subprocess
 import sys
 import tarfile
+import threading
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 
 from transfer import SYSTEMS, check_name, decrypt, summary
@@ -257,9 +260,51 @@ def stop():
     print("Rehearsal stopped")
 
 
-def tunnel_command():
-    command = shlex.join(KUBECTL + ["port-forward", "--address=127.0.0.1", "pod/" + NAME, "18443:8443"])
-    return SSH[:-1] + ["-o", "ExitOnForwardFailure=yes", "-L", "127.0.0.1:18443:127.0.0.1:18443", HOST, command]
+@contextmanager
+def ssh_process(args):
+    with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          start_new_session=True) as process:
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
+
+def forwarding_port(stream):
+    ready = queue.Queue()
+
+    def read_output():
+        for line in stream:
+            match = re.fullmatch(rb"Forwarding from 127[.]0[.]0[.]1:([0-9]{1,5}) -> 8443", line.strip())
+            if match and 0 < int(match[1]) <= 65535:
+                ready.put(int(match[1]))
+        ready.put(None)
+
+    threading.Thread(target=read_output, daemon=True).start()
+    try:
+        port = ready.get(timeout=30)
+    except queue.Empty:
+        raise RuntimeError("Timed out waiting for kubectl port-forward") from None
+    if port is None:
+        raise RuntimeError("kubectl port-forward did not start")
+    return port
+
+
+@contextmanager
+def tunnel(local_port):
+    command = shlex.join(KUBECTL + ["port-forward", "--address=127.0.0.1", "pod/" + NAME, ":8443"])
+    # Without a controlling terminal kubectl can outlive a disconnected SSH client.
+    ssh = ["ssh", "-o", "ControlPath=none", "-o", "StrictHostKeyChecking=yes"]
+    with ssh_process(ssh + ["-tt", HOST, "exec " + command]) as remote_process:
+        port = forwarding_port(remote_process.stdout)
+        mapping = f"127.0.0.1:{local_port}:127.0.0.1:{port}"
+        with ssh_process(ssh + ["-NT", "-o", "ExitOnForwardFailure=yes", "-L", mapping, HOST]) as local:
+            yield local
 
 
 if __name__ == "__main__":
@@ -283,6 +328,12 @@ if __name__ == "__main__":
     elif args.action == "stop":
         stop()
     elif args.action == "tunnel":
-        subprocess.run(tunnel_command(), check=True)
+        try:
+            with tunnel(18443) as connection:
+                sys.exit(connection.wait())
+        except KeyboardInterrupt:
+            sys.exit("Interrupted")
+        except RuntimeError as error:
+            sys.exit(str(error))
     else:
         register(args.action != "register", correct=args.action == "correct-client")

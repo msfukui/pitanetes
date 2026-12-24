@@ -83,6 +83,9 @@ python3 rehearsal.py start --image "$IMAGE" --identity "$work/identity.txt" \
 python3 rehearsal.py tunnel
 ```
 
+手動の tunnel は Mac 側の 127.0.0.1:18443 を使用する。framy 側は kubectl が空きポートを選ぶ。
+login_check.py は Mac 側も空きポートを使う。中断時は Ctrl+C で転送を終了する。
+
 初回起動に失敗したら Secret の存在とキー名、イメージ取得、ノード容量を確認する。
 一時 Pod は Service と Ingress を持たず、Apache と TLS 用 Traefik は Pod のループバックでだけ待ち受ける。
 既存の TLS 証明書は Traefik コンテナのみがマウントする。6つのデータ領域はメモリ上に置く。

@@ -1,4 +1,4 @@
-import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,14 +41,12 @@ def check_redirect(location):
         raise RuntimeError("Invalid authorization parameters")
 
 
-def check_tls(tunnel):
-    if not select.select([tunnel.stdout], [], [], 30)[0] or not tunnel.stdout.readline().startswith(b"Forwarding from "):
-        raise RuntimeError("Port forwarding did not start")
+def check_tls(tunnel, port):
     for _ in range(20):
         if tunnel.poll() is not None:
             raise RuntimeError("SSH tunnel closed")
         result = subprocess.run(["curl", "--noproxy", "*", "--max-time", "4", "-s",
-                                 "--connect-to", "msfukui.page:443:127.0.0.1:18443",
+                                 "--connect-to", f"msfukui.page:443:127.0.0.1:{port}",
                                  "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", URL + "dx3rd/oauth.cgi?start=1"],
                                 stdout=subprocess.PIPE)
         if result.returncode == 0 and result.stdout.startswith(b"302 "):
@@ -58,11 +56,11 @@ def check_tls(tunnel):
     raise RuntimeError("HTTPS or OAuth start failed. Do not bypass certificate checks.")
 
 
-def browser_check(tunnel):
+def browser_check(tunnel, port):
     with tempfile.TemporaryDirectory(prefix="ytsheet-login-") as profile:
         with subprocess.Popen([str(CHROME), "--user-data-dir=" + profile, "--no-first-run",
                                "--no-default-browser-check", "--disable-sync", "--disable-quic",
-                               "--host-resolver-rules=MAP msfukui.page:443 127.0.0.1:18443",
+                               f"--host-resolver-rules=MAP msfukui.page:443 127.0.0.1:{port}",
                                URL + "dx3rd/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as browser:
             try:
                 print("専用ChromeでDX3rdの「ログイン」を選択し、Google認証を完了してください。")
@@ -96,13 +94,13 @@ def run(image):
     manifest = r.preflight(image)
     r.launch(manifest, {"_core/users.cgi": b""})
     try:
-        with subprocess.Popen(r.tunnel_command(), stdout=subprocess.PIPE) as tunnel:
-            try:
-                check_tls(tunnel)
-                print("HTTPS OK")
-                browser_check(tunnel)
-            finally:
-                tunnel.terminate()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        with r.tunnel(port) as tunnel:
+            check_tls(tunnel, port)
+            print("HTTPS OK")
+            browser_check(tunnel, port)
     finally:
         r.stop()
 
@@ -112,3 +110,5 @@ if __name__ == "__main__":
         run((Path(__file__).resolve().parents[1] / "image").read_text().strip())
     except KeyboardInterrupt:
         sys.exit("Interrupted")
+    except RuntimeError as error:
+        sys.exit(str(error))
