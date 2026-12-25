@@ -98,6 +98,27 @@ Windows から別経路で受け取った SHA256 と、確認済みのイメー�
 イメージは検証済み Deployment と同じ digest に限る。Mac 上で復号し SSH の標準入力から転送する。
 平文を保存先ファイルに書き出さない。転送先で全ファイルの内容を照合した後にだけ CGI を起動する。
 
+### Android で既存アカウントを確認する場合
+
+上記の Wi-Fi 利用条件を満たす場合、以下の1コマンドで復元から撤去まで行える。
+手動の start・tunnel や空データ用のコマンドとは併用しない。Mac の専用ディレクトリには
+復号鍵 identity.txt、age、確認済みの image と tools を用意する。
+
+```sh
+python3 "$HOME/Library/Application Support/pitanetes/ytsheet-rehearsal/tools/login_check.py" --android --archive "$HOME/rehearsal-01.age"
+```
+
+1. Android の Wi-Fi IPv4 アドレスと、Windows 側から別経路で受け取った SHA256 を入力する。
+2. 6領域の集計を取得時と照合し、異なれば Ctrl+C で中断する。Android のプロキシ自動設定を行い、
+   シークレットタブで DX3rd を開く。接続確認が出てから移行元の既存シート所有者がログインする。
+3. Enter を押し、既存 ID のセッションとユーザー台帳の一致を確認する。本人のシートと画像を確認し、
+   コピーで再編集を試す。権限確認後にログアウトし、再度 Enter を押す。ユーザー台帳の変化や
+   セッションの残存はエラーとして扱う。5系統の転送確認と各系統の実ログインは区別して記録する。
+4. シークレットタブを閉じ Wi-Fi プロキシを戻す。Rehearsal stopped を確認する。
+   強制終了時に Pod が残っていた場合は rehearsal.py stop で削除する。
+
+### 手動で復元する場合
+
 ```sh
 work="$HOME/Library/Application Support/pitanetes/ytsheet-rehearsal"
 export PATH="$work:$PATH"

@@ -240,7 +240,7 @@ def start(image, archive, identity, sha256):
         raise ValueError("Missing user inventory for existing-account rehearsal")
     print(json.dumps(summary(entries), indent=2))
     launch(manifest, entries)
-    print("Rehearsal ready for up to one hour. Use tunnel, then stop.")
+    print("Rehearsal ready for up to one hour.")
 
 
 def launch(manifest, entries):

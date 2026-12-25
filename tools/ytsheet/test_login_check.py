@@ -87,3 +87,33 @@ class LoginCheckTest(unittest.TestCase):
             self.assertEqual(command[-1], check.URL + system + "/oauth.cgi?start=1")
         browser.assert_not_called()
         api.stop.assert_called_once()
+
+    @patch("login_check.r")
+    @patch("login_check.check_tls")
+    @patch("login_check.phone_check", side_effect=KeyboardInterrupt)
+    def test_archive_uses_restored_pod_until_interrupted(self, phone, tls, api):
+        api.remote.return_value = b"ready"
+        tunnel = MagicMock()
+        api.tunnel.return_value.__enter__.return_value = (tunnel, 43210)
+        with patch.dict(check.os.environ), self.assertRaises(KeyboardInterrupt):
+            check.run("image", phone="phone", archive="copy.age", sha256="a"*64)
+        api.start.assert_called_once_with("image", "copy.age", check.Path(check.__file__).resolve().parents[1] / "identity.txt", "a"*64)
+        api.launch.assert_not_called()
+        phone.assert_called_once_with(tunnel, 43210, "phone", existing=True)
+        api.stop.assert_called_once()
+
+    @patch("login_check.r")
+    def test_no_phone_no_upload(self, api):
+        with self.assertRaises(RuntimeError):
+            check.run("image", archive="copy.age", sha256="a"*64)
+        api.start.assert_not_called()
+        api.launch.assert_not_called()
+
+    @patch("login_check.r.remote", side_effect=RuntimeError("inventory changed"))
+    @patch("builtins.input", return_value="")
+    def test_inventory_change_stops_before_editing(self, prompt, remote):
+        tunnel = MagicMock()
+        tunnel.poll.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "inventory changed"):
+            check.verify_existing(tunnel)
+        prompt.assert_called_once()

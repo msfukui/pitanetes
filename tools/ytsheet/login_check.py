@@ -1,4 +1,5 @@
 import argparse
+import os
 import re
 import select
 import shlex
@@ -79,7 +80,20 @@ def verify_session(*processes):
     print("Logout OK")
 
 
-def phone_check(tunnel, remote_port, phone):
+def verify_existing(*processes):
+    input("既存シートの所有者としてログインし、一覧に戻ったら Enter: ")
+    if any(process.poll() is not None for process in processes):
+        raise RuntimeError("Tunnel closed")
+    r.remote("exec", r.NAME, "-c", "web", "--", "sh", "-ec", r.VERIFY)
+    print("Existing login OK. User inventory unchanged.")
+    input("本人のシート・画像を確認し、コピーだけを再編集。ログアウト後に Enter: ")
+    r.remote("exec", r.NAME, "-c", "web", "--", "sh", "-ec",
+             "cd /srv/ytsheet2 && sha256sum --check --status /tmp/accounts && "
+             "test -f _core/data/login_users.cgi && test ! -s _core/data/login_users.cgi")
+    print("Logout OK. User inventory unchanged.")
+
+
+def phone_check(tunnel, remote_port, phone, existing=False):
     import phone_proxy
 
     host = r.HOST.split("@")[1]
@@ -99,8 +113,12 @@ def phone_check(tunnel, remote_port, phone):
             print(URL + "dx3rd/")
             if not select.select([proxy.stdout], [], [], 300)[0] or proxy.stdout.readline().strip() != b"CONNECTED":
                 raise RuntimeError("Phone did not connect to rehearsal")
-            print("スマホの接続を確認しました。証明書の警告がなく、DX3rd の一覧が空なら Google ログインしてください。")
-            verify_session(tunnel, proxy)
+            if existing:
+                print("スマホ接続済み。証明書警告がなく、移行元の一覧を確認できた場合だけログインしてください。")
+                verify_existing(tunnel, proxy)
+            else:
+                print("スマホの接続を確認しました。証明書の警告がなく、DX3rd の一覧が空なら Google ログインしてください。")
+                verify_session(tunnel, proxy)
         finally:
             print("スマホのシークレットタブを閉じ、Wi-Fi プロキシを元に戻してください。")
 
@@ -119,15 +137,22 @@ def browser_check(tunnel, port):
                     browser.terminate()
 
 
-def run(image, interactive=False, phone=None):
+def run(image, interactive=False, phone=None, archive=None, sha256=None):
+    if archive is not None and (not phone or not sha256 or interactive):
+        raise RuntimeError("Restored login requires Android and sender SHA256")
     if interactive and (not CHROME.exists() or not sys.stdin.isatty()):
         raise RuntimeError("Use Terminal on the Mac with Chrome installed")
     template = 'go-template={{if and (index .data "google-client-id") (index .data "google-client-secret")}}ready{{end}}'
     if r.remote("get", "secret", r.SECRET, "-o", template) != b"ready":
         raise RuntimeError("OAuth keys missing")
     print("OAuth Secret OK")
-    manifest = r.preflight(image)
-    r.launch(manifest, {"_core/users.cgi": b""})
+    if archive is None:
+        manifest = r.preflight(image)
+        r.launch(manifest, {"_core/users.cgi": b""})
+    else:
+        work = Path(__file__).resolve().parents[1]
+        os.environ["PATH"] = str(work) + os.pathsep + os.environ["PATH"]
+        r.start(image, archive, work / "identity.txt", sha256)
     try:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -139,7 +164,7 @@ def run(image, interactive=False, phone=None):
                 check_tls(tunnel, port, system)
                 print(system, "HTTPS and OAuth redirect OK")
             if phone:
-                phone_check(tunnel, remote_port, phone)
+                phone_check(tunnel, remote_port, phone, existing=archive is not None)
             elif interactive:
                 browser_check(tunnel, port)
             else:
@@ -153,7 +178,10 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--android", action="store_true", help="Use a temporary Wi-Fi PAC for one Android device")
     mode.add_argument("--interactive", action="store_true", help="Open Chrome for an authorized login test")
+    parser.add_argument("--archive", type=Path)
     args = parser.parse_args()
+    if args.archive and not args.android:
+        parser.error("--archive requires --android")
     try:
         phone = None
         if args.android:
@@ -162,8 +190,14 @@ if __name__ == "__main__":
                 phone = phone_address(input("Android の Wi-Fi IPv4 アドレスを入力してください: ").strip(), r.HOST.split("@")[1])
             except ValueError as error:
                 parser.error(str(error))
-        run((Path(__file__).resolve().parents[1] / "image").read_text().strip(), interactive=args.interactive, phone=phone)
+        checksum = None
+        if args.archive:
+            checksum = input("Windows 側で記録した SHA256 を入力してください: ").strip()
+            if not re.fullmatch("[0-9a-fA-F]{64}", checksum):
+                parser.error("Expected a SHA256 digest")
+        run((Path(__file__).resolve().parents[1] / "image").read_text().strip(), interactive=args.interactive,
+            phone=phone, archive=args.archive, sha256=checksum)
     except KeyboardInterrupt:
         sys.exit("Interrupted")
-    except RuntimeError as error:
+    except (RuntimeError, ValueError) as error:
         sys.exit(str(error))
